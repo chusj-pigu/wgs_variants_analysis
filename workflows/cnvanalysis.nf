@@ -185,6 +185,7 @@ workflow CNVANALYSIS {
         'Reads_QC',
         'Mapping_QC',
         'CNV',
+        'NASVAR_CNV',
         'chrY_Validation',
         'Karyotype',
         'Software Versions'
