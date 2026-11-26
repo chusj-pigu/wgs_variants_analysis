@@ -57,11 +57,12 @@ workflow CNVANALYSIS {
     MAPPING (
        ch_samplesheet
     )
+    
 
     // Prep reference channel with refID only
     ch_ref = ch_samplesheet.map { meta, fastqFiles, ref -> 
     def refName = file(ref).name.replaceAll(/.fa/, '').replaceAll(/_.*$/, '')
-    tuple(meta, refName)
+    tuple(meta, refName, ref)
     }
 
     // Run CNV_check modules

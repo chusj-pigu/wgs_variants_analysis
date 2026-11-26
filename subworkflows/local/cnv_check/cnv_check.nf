@@ -1,5 +1,6 @@
 // Import modules
 include { QDNASEQ_CALL         } from '../../../modules/local/qdnaseq/main.nf'         // QDNAseq CNV calling
+include { DELLY_CNV            } from '../../../modules/local/delly/main.nf'           // Delly CNV calling
 include { QUARTO_FIGURE        } from '../../../modules/local/quarto/main.nf'          // Quarto figure
 include { QUARTO_SECTION       } from '../../../modules/local/quarto/main.nf'          // Quarto section
 
@@ -12,12 +13,25 @@ workflow CNV_CHECK {
     main:
     ch_versions = Channel.empty() // For collecting version info
 
-    //Prepare QDNAseq input channel
-    ch_in_qdnaseq = bam
-        .join(ref)
+    // ref: tuple(meta, refName, refFile)
+    ch_ref_name = ref.map { meta, refName, refFile -> tuple(meta, refName) }
+
+    //Prepare QDNAseq input channel: tuple(meta, bam, bai, refName)
+    ch_in_qdnaseq = bam.join(ch_ref_name)
 
     // Identify CNV with QDNAseq
     QDNASEQ_CALL (ch_in_qdnaseq)
+
+    //Prepare Delly input channels, joined per sample so bam and reference stay paired
+    ch_in_delly = bam
+        .join(ref)
+        .multiMap { meta, bamFile, baiFile, refName, refFile ->
+            bam: tuple(meta, bamFile, baiFile)
+            ref: tuple([id: refName], file(refFile))
+        }
+
+    // Identify CNV with Delly
+    DELLY_CNV (ch_in_delly.bam, ch_in_delly.ref)
 
     /*
     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -26,7 +40,7 @@ workflow CNV_CHECK {
     */
 
     ch_figure_input = QDNASEQ_CALL.out.cov_png
-        .join(ref)
+        .join(ch_ref_name)
         .map { meta, figure, ref ->
             def section = "CNV"
             def process = "cnv-qdnaseq-${meta.id}"
@@ -66,12 +80,15 @@ workflow CNV_CHECK {
     */
 
     ch_versions = QDNASEQ_CALL.out.versions
+                    .mix(DELLY_CNV.out.versions)
                     .mix(QUARTO_FIGURE.out.versions)
                     .mix(QUARTO_SECTION.out.versions)
 
     emit:
     qdnaseq_vcf         = QDNASEQ_CALL.out.call_vcf
     qdnaseq_plot        = QDNASEQ_CALL.out.cov_png
+    delly_bcf           = DELLY_CNV.out.bcf
+    delly_cov           = DELLY_CNV.out.cov
     section             = QUARTO_SECTION.out.quarto_section
     versions            = ch_versions
 
