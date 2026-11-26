@@ -26,7 +26,10 @@ workflow CNV_CHECK {
     ch_in_delly = bam
         .join(ref)
         .multiMap { meta, bamFile, baiFile, refName, refFile ->
-            bam: tuple(meta, bamFile, baiFile)
+            // DELLY_CNV only declares path(fasta) for the reference, so the genome index is
+            // staged through the unused-in-script bai slot (a list stages every file in it).
+            // Delly finds hg38.fa.fai next to hg38.fa in the work dir instead of rebuilding it.
+            bam: tuple(meta, bamFile, [baiFile, file("${refFile}.fai", checkIfExists: true)])
             ref: tuple([id: refName], file(refFile))
         }
 
