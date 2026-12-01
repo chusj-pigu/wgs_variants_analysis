@@ -62,14 +62,14 @@ cat > "${output}.conf" <<EOF
     },
     {
         "type": "chr_axis",
-        "height": 10,
+        "height": 4,
         "margin_above": 0,
         "bounding_box": false,
-        "fontscale": 1,
+        "fontscale": 0.8,
         "label": "",
         "label_rotate": false,
         "style": "ideogram",
-        lw_scale: 0.5,
+        "lw_scale": 0.4,
         "unit": "Mb",
         "ticklabels_pos": "below",
         "ticks_interval": "auto"
