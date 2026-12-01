@@ -3,7 +3,7 @@ include { QDNASEQ_CALL         } from '../../../modules/local/qdnaseq/main.nf'  
 include { DELLY_CNV            } from '../../../modules/local/delly/main.nf'           // Delly CNV calling
 include { BCFTOOLS_QUERY as BCFTOOLS_QUERY_CNV } from '../../../modules/nf-core/bcftools/query/main'
 include { BCFTOOLS_INDEX                       } from '../../../modules/nf-core/bcftools/index/main'
-include { FIGENO_PAN_CHR                       } from '../../../modules/local/figeno/main.nf'
+include { FIGENO_PAN_GENOME as FIGENO_PAN_CHR  } from '../../../modules/local/figeno_pan_genome/main.nf' // all chromosomes in one image
 include { QUARTO_FIGURE        } from '../../../modules/local/quarto/main.nf'          // Quarto figure
 include { QUARTO_SECTION       } from '../../../modules/local/quarto/main.nf'          // Quarto section
 
