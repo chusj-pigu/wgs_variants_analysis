@@ -69,8 +69,9 @@ cat > "${output}.conf" <<EOF
         "label": "",
         "label_rotate": false,
         "style": "ideogram",
+        lw_scale: 0.5,
         "unit": "Mb",
-        "ticklabels_pos": "none",
+        "ticklabels_pos": "below",
         "ticks_interval": "auto"
     }
   ]
