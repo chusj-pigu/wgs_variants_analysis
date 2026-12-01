@@ -1,6 +1,9 @@
 // Import modules
 include { QDNASEQ_CALL         } from '../../../modules/local/qdnaseq/main.nf'         // QDNAseq CNV calling
 include { DELLY_CNV            } from '../../../modules/local/delly/main.nf'           // Delly CNV calling
+include { BCFTOOLS_QUERY as BCFTOOLS_QUERY_CNV } from '../../../modules/nf-core/bcftools/query/main'
+include { BCFTOOLS_INDEX                       } from '../../../modules/nf-core/bcftools/index/main'
+include { FIGENO_PAN_CHR                       } from '../../../modules/local/figeno/main.nf'
 include { QUARTO_FIGURE        } from '../../../modules/local/quarto/main.nf'          // Quarto figure
 include { QUARTO_SECTION       } from '../../../modules/local/quarto/main.nf'          // Quarto section
 
@@ -36,9 +39,29 @@ workflow CNV_CHECK {
     // Identify CNV with Delly
     DELLY_CNV (ch_in_delly.bam, ch_in_delly.ref)
 
+
+    BCFTOOLS_INDEX(
+        DELLY_CNV.out.bcf
+    )
+
+    ch_delly_to_query = DELLY_CNV.out.bcf
+        .join(BCFTOOLS_INDEX.out.index)
+
+    BCFTOOLS_QUERY_CNV(
+        ch_delly_to_query,
+        [],
+        [],
+        []
+    )
+
+    ch_delly_figeno = DELLY_CNV.out.cov
+        .join(BCFTOOLS_QUERY_CNV.out.output)
+
+    FIGENO_PAN_CHR(ch_delly_figeno)
+
     /*
     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-        FIGURE INPUT
+        QDNASEQ FIGURE INPUT
     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     */
 
@@ -58,7 +81,7 @@ workflow CNV_CHECK {
 
     /*
     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-        QUARTO_SECTION
+        QDNASEQ QUARTO_SECTION
     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     */
 
@@ -90,8 +113,9 @@ workflow CNV_CHECK {
     emit:
     qdnaseq_vcf         = QDNASEQ_CALL.out.call_vcf
     qdnaseq_plot        = QDNASEQ_CALL.out.cov_png
-    delly_bcf           = DELLY_CNV.out.bcf
+    delly_segs          = BCFTOOLS_QUERY_CNV.out.output
     delly_cov           = DELLY_CNV.out.cov
+    panchr_plot         = FIGENO_PAN_CHR.out.figure
     section             = QUARTO_SECTION.out.quarto_section
     versions            = ch_versions
 

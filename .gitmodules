@@ -42,3 +42,7 @@
 	path = modules/local/delly
 	url = https://github.com/chusj-pigu/wf-modules.git
 	branch = delly
+[submodule "modules/local/figeno"]
+	path = modules/local/figeno
+	url = https://github.com/chusj-pigu/wf-modules.git
+	branch = figeno
