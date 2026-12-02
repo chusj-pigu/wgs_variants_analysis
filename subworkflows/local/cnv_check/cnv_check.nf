@@ -70,7 +70,7 @@ workflow CNV_CHECK {
     ch_figure_input = QDNASEQ_CALL.out.cov_png
         .join(ch_ref_name)
         .map { meta, figure, ref ->
-            def section = "CNV"
+            def section = "QDNASEQ_CNV"
             def process = "cnv-qdnaseq-${meta.id}"
             def caption = "Coverage plot for ${meta.id} on ${ref} aligned BAM files (no filtering)"
             tuple(meta, figure, caption, section, process)

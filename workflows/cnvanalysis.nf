@@ -185,7 +185,7 @@ workflow CNVANALYSIS {
     def sectionOrder = [
         'Reads_QC',
         'Mapping_QC',
-        'CNV',
+        'QDNASEQ_CNV',
         'DELLY_CNV',
         'NASVAR_CNV',
         'chrY_Validation',

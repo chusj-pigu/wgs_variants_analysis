@@ -56,11 +56,6 @@
                     "type": "number",
                     "minimum": 0,
                     "description": "Override `thresholds.karyotype.spread_warning` in the NASVAR karyotype config. If not set, the value from the config file is used."
-                },
-                "karyotype_level_tolerance": {
-                    "type": "number",
-                    "minimum": 0,
-                    "description": "Override `thresholds.karyotype.level_tolerance` in the NASVAR karyotype config. If not set, the value from the config file is used."
                 }
             }
         },  
