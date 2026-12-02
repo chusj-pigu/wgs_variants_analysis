@@ -165,7 +165,7 @@ workflow CNVANALYSIS {
             }
             dirs << markup[-1][2]
             tuple(cnv_project, "CNV", dirs,
-                "Copy number profiles for each sample, one tab per CNV caller.")
+                "Copy number profiles for each sample, one tab per CNV caller.\n Disclaimer: In this section, only arm-level CNV event should be considered for interpretation. Focal CNV events are not reliable and should be interpreted with caution.")
         }
 
     QUARTO_SECTION_CNV(
@@ -237,8 +237,8 @@ workflow CNVANALYSIS {
 */
 
     ch_template = channel.fromPath(params.report_template)
-    ch_subtitle = channel.of('WGS Variants Report')
-    ch_title    = channel.of('MPGI Variants Analysis')
+    ch_subtitle = channel.of('wgs_variants_analysis workflow results report')
+    ch_title    = channel.of('MPGI CNV Analysis')
 
     //Fix sections order in final report
     def sectionOrder = [
