@@ -11,6 +11,8 @@ include { YCHROM_VALIDATION      } from '../subworkflows/local/ychrom_validation
 include { KARYOTYPE              } from '../subworkflows/local/karyotype/karyotype.nf'
 include { QUARTO_TEXT            } from '../modules/local/quarto/main.nf'
 include { QUARTO_SECTION         } from '../modules/local/quarto/main.nf'
+include { QUARTO_TEXT    as QUARTO_TEXT_CNV    } from '../modules/local/quarto/main.nf'   // tabset markup of the CNV section
+include { QUARTO_SECTION as QUARTO_SECTION_CNV } from '../modules/local/quarto/main.nf'   // CNV section (one tab per tool)
 include { QUARTO_REPORT          } from '../modules/local/quarto/main.nf'
 include { QUARTO_TABLE           } from '../modules/local/quarto/main.nf'
 include { paramsSummaryMap       } from 'plugin/nf-schema'
@@ -110,11 +112,67 @@ workflow CNVANALYSIS {
 */
     ch_sections = QC.out.section
                     .mix(MAPPING.out.section)
-                    .mix(CNV_CHECK.out.section)
     if (params.karyotype) {
         ch_sections = ch_sections.mix(YCHROM_VALIDATION.out.section)
                     .mix(KARYOTYPE.out.section)
     }
+
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    CNV section: one Quarto tab per tool (QDNAseq, Delly, NASVAR)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+    // Each tab: tuple(tab order, tab title, tab description, folders already sorted by sample id)
+    ch_cnv_tabs = CNV_CHECK.out.cnv_tabs
+    if (params.karyotype) {
+        ch_cnv_tabs = ch_cnv_tabs.mix(KARYOTYPE.out.cnv_tab)
+    }
+
+    def cnv_project = [id: file(params.outdir).name]
+
+    // All tabs in one list, in tab order (nothing emitted if no tool produced a figure)
+    ch_cnv_tab_list = ch_cnv_tabs
+        .toSortedList { a, b -> a[0] <=> b[0] }
+        .filter { tabs -> tabs }
+
+    // Tabset markup: opening div (rank 0), one "## <tool>" header + description per tab (rank 1..n),
+    // closing div (rank n+1). The rank is kept in meta to put the pieces back in order.
+    ch_cnv_markup = ch_cnv_tab_list
+        .flatMap { tabs ->
+            def items = [ [ cnv_project + [rank: 0], "::: {.panel-tabset}\n", "CNV", "cnv-tabs-open" ] ]
+            tabs.eachWithIndex { tab, i ->
+                def (order, title, description, dirs) = tab
+                items << [ cnv_project + [rank: i + 1], "\n## ${title}\n\n${description}\n", "CNV", "cnv-tab-${i + 1}" ]
+            }
+            items << [ cnv_project + [rank: tabs.size() + 1], "\n:::\n", "CNV", "cnv-tabs-close" ]
+            items
+        }
+
+    QUARTO_TEXT_CNV(
+        ch_cnv_markup
+    )
+
+    // Section content order: open, (tab header, tab figures...) for each tab, close
+    ch_cnv_section_inputs = QUARTO_TEXT_CNV.out.quarto_text
+        .toSortedList { a, b -> a[0].rank <=> b[0].rank }
+        .map { markup -> [markup] }            // wrap: combine would otherwise flatten the list into the tuple
+        .combine( ch_cnv_tab_list.map { tabs -> [tabs] } )
+        .map { markup, tabs ->
+            def dirs = [ markup[0][2] ]
+            tabs.eachWithIndex { tab, i ->
+                dirs << markup[i + 1][2]
+                dirs.addAll(tab[3])
+            }
+            dirs << markup[-1][2]
+            tuple(cnv_project, "CNV", dirs,
+                "Copy number profiles for each sample, one tab per CNV caller. Samples are ordered by sample ID.")
+        }
+
+    QUARTO_SECTION_CNV(
+        ch_cnv_section_inputs
+    )
+
+    ch_sections = ch_sections.mix(QUARTO_SECTION_CNV.out.quarto_section)
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     SOFTWARE VERSIONS
@@ -126,6 +184,7 @@ workflow CNVANALYSIS {
         .mix(MAPPING.out.versions)
         .mix(CNV_CHECK.out.versions)
         .mix(SNP_CHECK.out.versions)
+        .mix(QUARTO_SECTION_CNV.out.versions)
     if (params.karyotype) {
         ch_versions = ch_versions.mix(KARYOTYPE.out.versions)
     }
@@ -185,9 +244,7 @@ workflow CNVANALYSIS {
     def sectionOrder = [
         'Reads_QC',
         'Mapping_QC',
-        'QDNASEQ_CNV',
-        'DELLY_CNV',
-        'NASVAR_CNV',
+        'CNV',
         'chrY_Validation',
         'Karyotype',
         'Software Versions'

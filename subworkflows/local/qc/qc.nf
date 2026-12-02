@@ -53,7 +53,7 @@ workflow QC {
             def gc = lines[1].tokenize('\t')[17]
            tuple(project,sample,n_reads,n_bases,n50,av_qual,av_len,max_len,q1,q2,q3,q20,q30,gc)
             }
-        .collectFile { table ->
+        .collectFile(sort: true) { table ->   // rows sorted by sample id, like every other section
             def content = [table[1] + '\t' + table[2] + '\t' + table[3] +
              '\t' + table[4] + '\t' + table[5] + '\t' + table[6] + '\t' +
              table[7] + '\t' + table[8] + '\t' + table[9] + '\t' + table[10] +
