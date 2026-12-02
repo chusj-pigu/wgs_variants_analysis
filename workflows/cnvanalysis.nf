@@ -165,7 +165,7 @@ workflow CNVANALYSIS {
             }
             dirs << markup[-1][2]
             tuple(cnv_project, "CNV", dirs,
-                "Copy number profiles for each sample, one tab per CNV caller. Samples are ordered by sample ID.")
+                "Copy number profiles for each sample, one tab per CNV caller.")
         }
 
     QUARTO_SECTION_CNV(
