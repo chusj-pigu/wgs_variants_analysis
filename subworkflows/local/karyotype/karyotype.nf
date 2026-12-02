@@ -78,6 +78,42 @@ workflow KARYOTYPE {
     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     */
 
+    /*
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+        NASVAR WARNINGS (used in the Karyotype table and the NASVAR CNV section)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    */
+
+    // Warnings come from the "warnings" entry of the result json when NASVAR writes it
+    // (a single string or a list of strings). Older NASVAR versions (e.g. 1.1.0) only log them:
+    // the within-segment spread warning is then rebuilt from karyotype.within_segment_spread
+    // and the spread_warning threshold actually used (param override > config > NASVAR default).
+    // Output: tuple(meta, List<String>), empty list when there is no warning.
+    ch_nasvar_warnings = NASVAR_KARYOTYPE.out.karyo_json
+        .join( ch_ref.map { meta, ref, karyotype_ref, karyotype_repeats, karyotype_config, karyotype_cov_cutoff -> tuple(meta, karyotype_config) } )
+        .map { meta, json, karyotype_config ->
+            def result   = new groovy.json.JsonSlurper().parse(json.toFile())
+            def karyo    = result.karyotype ?: [:]
+            def raw      = karyo.containsKey('warnings') ? karyo.warnings : result.warnings
+            def warnings = (raw == null ? [] : (raw instanceof Collection ? raw : [raw]))
+                .collect { it.toString().replaceAll(/\s+/, ' ').trim() }
+                .findAll { it }
+
+            if (raw == null) {
+                def cfg       = new groovy.json.JsonSlurper().parseText( file(karyotype_config).text )
+                def threshold = (params.karyotype_spread_warning != null
+                                    ? params.karyotype_spread_warning
+                                    : (cfg?.thresholds?.karyotype?.spread_warning ?: 0.08)) as Double
+                def spread    = karyo.within_segment_spread
+                if (spread != null && (spread as Double) > threshold) {
+                    warnings << String.format(Locale.ROOT,
+                        "High within-segment spread (>%.2f): %.4f. This may indicate poor quality data or waviness.",
+                        threshold, spread as Double)
+                }
+            }
+            tuple(meta, warnings)
+        }
+
     // Get only necessary lines from nasvar json output
     def desired_stats = [ 'karyotype_string', 'iscn_string' ]
 
@@ -86,10 +122,11 @@ workflow KARYOTYPE {
         .map { meta, json -> tuple(meta.id, meta, json) }
         .join( mean_cov.map { meta, cov -> tuple(meta.id, cov) } )
         .join( ch_ref.map { meta, ref, karyotype_ref, karyotype_repeats, karyotype_config, karyotype_cov_cutoff -> tuple(meta.id, ref, karyotype_cov_cutoff) } )
-        .map { id, meta, json, cov, ref, cutoff -> tuple(meta, json, ref, cov, cutoff) }
+        .join( ch_nasvar_warnings.map { meta, warnings -> tuple(meta.id, warnings) } )
+        .map { id, meta, json, cov, ref, cutoff, warnings -> tuple(meta, json, ref, cov, cutoff, warnings) }
 
     ch_nasvar_summary = ch_karyo_with_cov
-        .map { meta, json, ref, cov, cutoff ->
+        .map { meta, json, ref, cov, cutoff, warnings ->
             def project = file(params.outdir).name
             def refname = file(ref).name.replaceAll(/\.(fa|fasta)(\.gz)?$/, '')
             // Parse nasvar's json output into a lookup map
@@ -97,10 +134,10 @@ workflow KARYOTYPE {
                 .parse(json.toFile())
                 .karyotype
                 ?: [:]
-            tuple(project, meta.id, refname, karyo_result, cov, cutoff)
+            tuple(project, meta.id, refname, karyo_result, cov, cutoff, warnings)
         }
         .collectFile(sort: true) { List row ->
-            def (project, sampleId, refname, karyo_result, cov, cutoff) = row
+            def (project, sampleId, refname, karyo_result, cov, cutoff, warnings) = row
             def covStr   = cov?.toString()?.trim()
             def covValue = (covStr == null || covStr == 'NA' || covStr.isEmpty())
                 ? null
@@ -115,7 +152,14 @@ workflow KARYOTYPE {
                     ? desired_stats.collect { "low_coverage(<${cutoff})" }
                     : desired_stats.collect { karyo_result[it]?.toString() ?: 'NA' }
 
-            def tsvRow = ([sampleId] + [refname] + fields).join('\t')
+            // NASVAR warnings: same placeholder as the other columns when results are not reported
+            def warningField = isMm10
+                ? "not_available"
+                : isLowCov
+                    ? "low_coverage(<${cutoff})"
+                    : (warnings ? warnings.join('; ') : '-')
+
+            def tsvRow = ([sampleId] + [refname] + fields + [warningField]).join('\t')
 
             return [ "${project}_karyotype_results.tsv", "${tsvRow}\n" ]
     
@@ -128,7 +172,7 @@ workflow KARYOTYPE {
         }
         .map { meta, table ->
             def caption = "Summary karyotype stats for ${meta.id} on BAM files (no filtering)"
-            def col_names = "Sample, Ref, Karyotype, ISCN"
+            def col_names = "Sample, Ref, Karyotype, ISCN, NASVAR warnings"
             def section = "Karyotype"
             def process = "karyotype-${meta.id}"
             tuple(meta, table, caption, col_names, section, process)
@@ -190,31 +234,8 @@ workflow KARYOTYPE {
     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     */
 
-    // NASVAR (v1.1.0) only logs its warnings and does not write them to the result json,
-    // so the within-segment spread warning is rebuilt from karyotype.within_segment_spread
-    // and the spread_warning threshold actually used (param override > config > NASVAR default).
-    // If a future NASVAR version writes a "warnings" list to the json, that list is used instead.
-    ch_warning_text = NASVAR_KARYOTYPE.out.karyo_json
-        .join( ch_ref.map { meta, ref, karyotype_ref, karyotype_repeats, karyotype_config, karyotype_cov_cutoff -> tuple(meta, karyotype_config) } )
-        .map { meta, json, karyotype_config ->
-            def result   = new groovy.json.JsonSlurper().parse(json.toFile())
-            def karyo    = result.karyotype ?: [:]
-            def warnings = (karyo.warnings ?: result.warnings ?: []).collect { it.toString() }
-
-            if (!warnings) {
-                def cfg       = new groovy.json.JsonSlurper().parseText( file(karyotype_config).text )
-                def threshold = (params.karyotype_spread_warning != null
-                                    ? params.karyotype_spread_warning
-                                    : (cfg?.thresholds?.karyotype?.spread_warning ?: 0.08)) as Double
-                def spread    = karyo.within_segment_spread
-                if (spread != null && (spread as Double) > threshold) {
-                    warnings << String.format(Locale.ROOT,
-                        "High within-segment spread (>%.2f): %.4f. This may indicate poor quality data or waviness.",
-                        threshold, spread as Double)
-                }
-            }
-            tuple(meta, warnings)
-        }
+    // Warnings computed once in ch_nasvar_warnings (see "NASVAR WARNINGS" above the karyotype table)
+    ch_warning_text = ch_nasvar_warnings
         .filter { meta, warnings -> warnings }
         .map { meta, warnings ->
             def text = "::: {.callout-warning}\n" +
