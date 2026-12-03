@@ -43,7 +43,7 @@ Pass a CSV file with `--input`. Each row is one sample (or one run of a sample: 
 
 ```csv
 sample,path_to_fastq,ref,karyotype_ref,karyotype_repeats,karyotype_config,karyotype_cov_cutoff
-Sample1,/path/to/fastq/dir,/path/to/refs/hg38.fa,/path/to/refs/hg38.json,/path/to/refs/repeat_hg38.bed,/path/to/refs/nasvar_config.json,0.2
+Sample1,/path/to/fastq/dir,/path/to/refs/hg38.fa,/path/to/refs/hg38.json,/path/to/refs/repeat_hg38.bed,/path/to/refs/nasvar_config.json,1
 ```
 
 | Column | Required | Description |
@@ -54,7 +54,7 @@ Sample1,/path/to/fastq/dir,/path/to/refs/hg38.fa,/path/to/refs/hg38.json,/path/t
 | `karyotype_ref` | with `--karyotype` | NASVAR reference (`.json`). |
 | `karyotype_repeats` | with `--karyotype` | NASVAR repeats (`.bed`). |
 | `karyotype_config` | with `--karyotype` | NASVAR config (`.json`). |
-| `karyotype_cov_cutoff` | with `--karyotype` | Minimum mean coverage for NASVAR to run (default `0.2`). Samples below it are reported as `low_coverage`. |
+| `karyotype_cov_cutoff` | no | Mean coverage below which the sample is shown as `low_coverage(<cutoff)` in the Karyotype table (NASVAR still runs). Minimum `0.1`. If the column is missing or the cell is empty, `1.0` is used. Ignored when `--karyotype_cov_cutoff` is set on the command line. |
 
 See [assets/samplesheet.csv](assets/samplesheet.csv) for an example.
 
@@ -84,6 +84,7 @@ Nextflow ≥ 24.04.2 is required.
 | `--outdir` | `output` | Output directory. Its name is also used as the report ID. |
 | `--karyotype` | `false` | Run chrY validation and NASVAR karyotyping. |
 | `--karyotype_spread_warning` | config value | Overrides `thresholds.karyotype.spread_warning` in the NASVAR config. |
+| `--karyotype_cov_cutoff` | `1.0` | Low-coverage cutoff for the Karyotype table (minimum `0.1`). When set, it **replaces the samplesheet value for all samples**. When not set, each sample uses its samplesheet value, or `1.0` if there is none. |
 | `--qdnaseq_binsize` | `1000` | QDNAseq bin size, **in kb**. |
 | `--delly_bin_size` | `1000000` | Delly window size and offset (`-i`, `-w`, `-j`), **in bp**. |
 | `--mapping_small` | `true` | Request a shorter time allocation for mapping (small datasets). |

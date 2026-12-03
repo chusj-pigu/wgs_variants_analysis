@@ -72,6 +72,9 @@ workflow PIPELINE_INITIALISATION {
     // Create channel from input file provided through params.input
     //
     if (params.karyotype) {
+        if (params.karyotype_cov_cutoff != null) {
+            log.info "--karyotype_cov_cutoff ${params.karyotype_cov_cutoff} is set: it replaces the samplesheet karyotype_cov_cutoff for all samples."
+        }
         Channel
             .fromList(samplesheetToList(params.input, "${projectDir}/assets/schema_input.json"))
             .map { meta, path_to_fastq, ref, karyotype_ref, karyotype_repeats, karyotype_config, karyotype_cov_cutoff ->
@@ -80,9 +83,10 @@ workflow PIPELINE_INITIALISATION {
                 def ktRefPath    = validateKaryotypeFile(meta.id, karyotype_ref,     'karyotype_ref',     '.json')
                 def ktRepPath    = validateKaryotypeFile(meta.id, karyotype_repeats,  'karyotype_repeats', '.bed')
                 def ktConfigPath = validateKaryotypeFile(meta.id, karyotype_config,   'karyotype_config',  '.json')
+                def ktCovCutoff  = resolveCovCutoff(meta.id, karyotype_cov_cutoff)
                 def isPaired     = fastqFiles.any { it =~ /(?i)(_R?2|_2)\./ }
                 meta             = meta + [ single_end: !isPaired ]
-                return [ meta.id, meta, fastqFiles, refPath, ktRefPath, ktRepPath, ktConfigPath, karyotype_cov_cutoff ]
+                return [ meta.id, meta, fastqFiles, refPath, ktRefPath, ktRepPath, ktConfigPath, ktCovCutoff ]
             }
             .groupTuple()
             .map { validateInputSamplesheet(it, true) }
@@ -226,6 +230,31 @@ def validateKaryotypeFile(sampleId, filePath, fieldName, expectedExt) {
               "(see NASVAR documentation): ${pathStr}")
     }
     return pathStr
+}
+
+//
+// Resolve the karyotype low-coverage cutoff of a sample. Priority:
+//   1. --karyotype_cov_cutoff (launch command / params file): applied to all samples
+//   2. karyotype_cov_cutoff column of the samplesheet
+//   3. 1.0 (column missing or empty)
+//
+def resolveCovCutoff(sampleId, sheetValue) {
+    def DEFAULT_COV_CUTOFF = 1.0
+    def MIN_COV_CUTOFF     = 0.1
+    // nf-schema gives [] (or null / "") for a missing or empty column
+    def sheetEmpty = sheetValue == null || sheetValue == [] || sheetValue.toString().trim().isEmpty()
+    def value = params.karyotype_cov_cutoff != null ? params.karyotype_cov_cutoff
+              : (!sheetEmpty ? sheetValue : DEFAULT_COV_CUTOFF)
+    def cutoff
+    try {
+        cutoff = value.toString().trim() as Double
+    } catch (Exception e) {
+        error("karyotype_cov_cutoff for sample '${sampleId}' is not a number: ${value}")
+    }
+    if (cutoff < MIN_COV_CUTOFF) {
+        error("karyotype_cov_cutoff for sample '${sampleId}' must be >= ${MIN_COV_CUTOFF}: ${cutoff}")
+    }
+    return cutoff
 }
 
 //

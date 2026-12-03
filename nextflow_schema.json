@@ -56,6 +56,11 @@
                     "type": "number",
                     "minimum": 0,
                     "description": "Override `thresholds.karyotype.spread_warning` in the NASVAR karyotype config. If not set, the value from the config file is used."
+                },
+                "karyotype_cov_cutoff": {
+                    "type": "number",
+                    "minimum": 0.1,
+                    "description": "Mean coverage below which a sample is reported as low_coverage in the Karyotype table. If set, it overrides the samplesheet column for all samples. If not set, the samplesheet value is used, or 1.0 when the column is missing or empty."
                 }
             }
         },  

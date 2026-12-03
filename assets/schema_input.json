@@ -62,12 +62,11 @@
                 ]     
             },
             "karyotype_cov_cutoff": {
-                "errorMessage": "Coverage cut-off must be provided when --karyotype is TRUE [default: 0.2]",
+                "errorMessage": "Coverage cut-off must be a number >= 0.1, or left empty (then --karyotype_cov_cutoff, default 1.0, is used)",
                 "anyOf": [
                     {
                         "type": "number",
-                        "minimum": 0.01,
-                        "default": 0.2
+                        "minimum": 0.1
                     },
                     { "type": "string", "maxLength": 0 }
                 ]
