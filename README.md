@@ -1,107 +1,109 @@
-<h1>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/nf-core-cnvanalysis_logo_dark.png">
-    <img alt="nf-core/cnvanalysis" src="docs/images/nf-core-cnvanalysis_logo_light.png">
-  </picture>
-</h1>
+# wgs_variants_analysis (cnvanalysis)
 
-[![GitHub Actions CI Status](https://github.com/nf-core/cnvanalysis/actions/workflows/nf-test.yml/badge.svg)](https://github.com/nf-core/cnvanalysis/actions/workflows/nf-test.yml)
-[![GitHub Actions Linting Status](https://github.com/nf-core/cnvanalysis/actions/workflows/linting.yml/badge.svg)](https://github.com/nf-core/cnvanalysis/actions/workflows/linting.yml)[![AWS CI](https://img.shields.io/badge/CI%20tests-full%20size-FF9900?labelColor=000000&logo=Amazon%20AWS)](https://nf-co.re/cnvanalysis/results)[![Cite with Zenodo](http://img.shields.io/badge/DOI-10.5281/zenodo.XXXXXXX-1073c8?labelColor=000000)](https://doi.org/10.5281/zenodo.XXXXXXX)
-[![nf-test](https://img.shields.io/badge/unit_tests-nf--test-337ab7.svg)](https://www.nf-test.com)
+A Nextflow (DSL2) pipeline for low-pass whole-genome sequencing from long reads. It takes FastQ files and a reference genome, then:
 
-[![Nextflow](https://img.shields.io/badge/version-%E2%89%A524.10.5-green?style=flat&logo=nextflow&logoColor=white&color=%230DC09D&link=https%3A%2F%2Fnextflow.io)](https://www.nextflow.io/)
-[![nf-core template version](https://img.shields.io/badge/nf--core_template-3.3.2-green?style=flat&logo=nfcore&logoColor=white&color=%2324B064&link=https%3A%2F%2Fnf-co.re)](https://github.com/nf-core/tools/releases/tag/3.3.2)
-[![run with conda](http://img.shields.io/badge/run%20with-conda-3EB049?labelColor=000000&logo=anaconda)](https://docs.conda.io/en/latest/)
-[![run with docker](https://img.shields.io/badge/run%20with-docker-0db7ed?labelColor=000000&logo=docker)](https://www.docker.com/)
-[![run with singularity](https://img.shields.io/badge/run%20with-singularity-1d355c.svg?labelColor=000000)](https://sylabs.io/docs/)
-[![Launch on Seqera Platform](https://img.shields.io/badge/Launch%20%F0%9F%9A%80-Seqera%20Platform-%234256e7)](https://cloud.seqera.io/launch?pipeline=https://github.com/nf-core/cnvanalysis)
+- maps the reads;
+- calls copy number variants (CNVs) with **QDNAseq**;
+- calls structural variants with **Sniffles**;
+- optionally (`--karyotype`), checks chromosome Y coverage and builds a karyotype with **NASVAR**.
 
-[![Get help on Slack](http://img.shields.io/badge/slack-nf--core%20%23cnvanalysis-4A154B?labelColor=000000&logo=slack)](https://nfcore.slack.com/channels/cnvanalysis)[![Follow on Bluesky](https://img.shields.io/badge/bluesky-%40nf__core-1185fe?labelColor=000000&logo=bluesky)](https://bsky.app/profile/nf-co.re)[![Follow on Mastodon](https://img.shields.io/badge/mastodon-nf__core-6364ff?labelColor=FFFFFF&logo=mastodon)](https://mstdn.science/@nf_core)[![Watch on YouTube](http://img.shields.io/badge/youtube-nf--core-FF0000?labelColor=000000&logo=youtube)](https://www.youtube.com/c/nf-core)
+All results are gathered into a single HTML report built with **Quarto**.
 
-## Introduction
+> [!NOTE]
+> This is the **stable** (`master`) branch. New features are developed and tested on [`dev`](https://github.com/chusj-pigu/wgs_variants_analysis/tree/dev) before being merged here.
 
-**nf-core/cnvanalysis** is a bioinformatics pipeline that ...
+## Pipeline steps
 
-<!-- TODO nf-core:
-   Complete this sentence with a 2-3 sentence summary of what types of data the pipeline ingests, a brief overview of the
-   major pipeline sections and the types of output it produces. You're giving an overview to someone new
-   to nf-core here, in 15-20 seconds. For an example, see https://github.com/nf-core/rnaseq/blob/master/README.md#introduction
--->
+| Step | Tools | Report section |
+| --- | --- | --- |
+| 1. Read QC | `cat` (merge FastQ files per sample), SeqKit stats | `Reads_QC` |
+| 2. Mapping | minimap2 (`-ax lr:hq`), samtools sort/index, cramino | `Mapping_QC` |
+| 3. CNV calling | QDNAseq | `CNV` |
+| 4. SV calling | Sniffles | – |
+| 5. chrY validation *(with `--karyotype`)* | samtools split on the MSY locus, mosdepth | `chrY_Validation` |
+| 6. Karyotype *(with `--karyotype`)* | NASVAR coverage and karyotype | `Karyotype` |
+| 7. Report | Quarto | – |
 
-<!-- TODO nf-core: Include a figure that guides the user through the major workflow steps. Many nf-core
-     workflows use the "tube map" design for that. See https://nf-co.re/docs/guidelines/graphic_design/workflow_diagrams#examples for examples.   -->
-<!-- TODO nf-core: Fill in short bullet-pointed list of the default steps in the pipeline -->1. Read QC ([`FastQC`](https://www.bioinformatics.babraham.ac.uk/projects/fastqc/))2. Present QC for raw reads ([`MultiQC`](http://multiqc.info/))
+> [!IMPORTANT]
+> In the `CNV` section, only **arm-level** CNV events should be considered for interpretation. **Focal** CNV events are not reliable.
 
 ## Usage
 
-> [!NOTE]
-> If you are new to Nextflow and nf-core, please refer to [this page](https://nf-co.re/docs/usage/installation) on how to set-up Nextflow. Make sure to [test your setup](https://nf-co.re/docs/usage/introduction#how-to-run-a-pipeline) with `-profile test` before running the workflow on actual data.
+### Samplesheet
 
-<!-- TODO nf-core: Describe the minimum required steps to execute the pipeline, e.g. how to prepare samplesheets.
-     Explain what rows and columns represent. For instance (please edit as appropriate):
-
-First, prepare a samplesheet with your input data that looks as follows:
-
-`samplesheet.csv`:
+Pass a CSV file with `--input`. Each row is one sample (or one run of a sample: rows that share a `sample` name are merged).
 
 ```csv
-sample,fastq_1,fastq_2
-CONTROL_REP1,AEG588A1_S1_L002_R1_001.fastq.gz,AEG588A1_S1_L002_R2_001.fastq.gz
+sample,path_to_fastq,ref,karyotype_ref,karyotype_repeats,karyotype_config,karyotype_cov_cutoff
+Sample1,/path/to/fastq/dir,/path/to/refs/hg38.fa,/path/to/refs/hg38.json,/path/to/refs/repeat_hg38.bed,/path/to/refs/nasvar_config.json,0.2
 ```
 
-Each row represents a fastq file (single-end) or a pair of fastq files (paired end).
+| Column | Required | Description |
+| --- | --- | --- |
+| `sample` | yes | Sample ID, with no spaces. |
+| `path_to_fastq` | yes | **Directory** containing the sample's `.fastq`, `.fq`, `.fastq.gz` or `.fq.gz` files. |
+| `ref` | yes | Reference FASTA. A `.fai` index must exist next to it. The genome name (`hg38`, `hg19`, `mm10`…) is read from the file name: `hg38.fa` and `hg38_xyz.fa` both give `hg38`. |
+| `karyotype_ref` | with `--karyotype` | NASVAR reference (`.json`). |
+| `karyotype_repeats` | with `--karyotype` | NASVAR repeats (`.bed`). |
+| `karyotype_config` | with `--karyotype` | NASVAR config (`.json`). |
+| `karyotype_cov_cutoff` | with `--karyotype` | Minimum mean coverage for NASVAR to run (default `0.2`). Samples below it are reported as `low_coverage`. |
 
--->
+See [assets/samplesheet.csv](assets/samplesheet.csv) for an example.
 
-Now, you can run the pipeline using:
+### Running
 
-<!-- TODO nf-core: update the following command to include all required parameters for a minimal example -->
+Clone with submodules, because the local modules come from [chusj-pigu/wf-modules](https://github.com/chusj-pigu/wf-modules):
 
 ```bash
-nextflow run nf-core/cnvanalysis \
-   -profile <docker/singularity/.../institute> \
-   --input samplesheet.csv \
-   --outdir <OUTDIR>
+git clone --recurse-submodules https://github.com/chusj-pigu/wgs_variants_analysis.git
 ```
 
-> [!WARNING]
-> Please provide pipeline parameters via the CLI or Nextflow `-params-file` option. Custom config files including those provided by the `-c` Nextflow option can be used to provide any configuration _**except for parameters**_; see [docs](https://nf-co.re/docs/usage/getting_started/configuration#custom-configuration-files).
+```bash
+nextflow run wgs_variants_analysis/main.nf \
+    -profile drac \
+    --input samplesheet.csv \
+    --outdir results \
+    --karyotype
+```
 
-For more details and further functionality, please refer to the [usage documentation](https://nf-co.re/cnvanalysis/usage) and the [parameter documentation](https://nf-co.re/cnvanalysis/parameters).
+Nextflow ≥ 24.04.2 is required.
 
-## Pipeline output
+### Main parameters
 
-To see the results of an example test run with a full size dataset refer to the [results](https://nf-co.re/cnvanalysis/results) tab on the nf-core website pipeline page.
-For more details about the output files and reports, please refer to the
-[output documentation](https://nf-co.re/cnvanalysis/output).
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `--input` | – | Samplesheet (CSV). |
+| `--outdir` | `output` | Output directory. Its name is also used as the report ID. |
+| `--karyotype` | `false` | Run chrY validation and NASVAR karyotyping. |
+| `--qdnaseq_binsize` | `500` | QDNAseq bin size, **in kb**. |
+| `--mapping_small` | `true` | Request a shorter time allocation for mapping (small datasets). |
+| `--msy_locus` | `assets/msy_locus.bed` | MSY region used for chrY validation. |
+| `--report_template` | `assets/templates/report_template.qmd` | Quarto template for the report. |
+
+### Profiles
+
+| Profile | Use |
+| --- | --- |
+| `drac` | DRAC clusters (SLURM and Apptainer). Retries tasks that time out or hit resource limits. |
+| `narval`, `rorqual` | Cluster-specific DRAC settings. |
+| `drac_test`, `test`, `test_full` | Test runs. |
+
+## Outputs
+
+```
+<outdir>/
+├── reads/                      merged FastQ files
+├── alignments/                 sorted and indexed BAM files
+├── reports/                    final HTML report, plus seqkit/ and cramino/ stats
+└── variants/
+    ├── qdnaseq/                QDNAseq calls and plots
+    ├── sniffles/               Sniffles SV calls
+    ├── ychr_validation/        chrY BAM and mosdepth output   (--karyotype)
+    └── nasvar/                 NASVAR coverage and karyotype  (--karyotype)
+```
+
+Report sections, in order: `Reads_QC`, `Mapping_QC`, `CNV`, `chrY_Validation`, `Karyotype`, `Software Versions`.
 
 ## Credits
 
-nf-core/cnvanalysis was originally written by msagniez.
-
-We thank the following people for their extensive assistance in the development of this pipeline:
-
-<!-- TODO nf-core: If applicable, make list of people who have also contributed -->
-
-## Contributions and Support
-
-If you would like to contribute to this pipeline, please see the [contributing guidelines](.github/CONTRIBUTING.md).
-
-For further information or help, don't hesitate to get in touch on the [Slack `#cnvanalysis` channel](https://nfcore.slack.com/channels/cnvanalysis) (you can join with [this invite](https://nf-co.re/join/slack)).
-
-## Citations
-
-<!-- TODO nf-core: Add citation for pipeline after first release. Uncomment lines below and update Zenodo doi and badge at the top of this file. -->
-<!-- If you use nf-core/cnvanalysis for your analysis, please cite it using the following doi: [10.5281/zenodo.XXXXXX](https://doi.org/10.5281/zenodo.XXXXXX) -->
-
-<!-- TODO nf-core: Add bibliography of tools and data used in your pipeline -->
-
-An extensive list of references for the tools used by the pipeline can be found in the [`CITATIONS.md`](CITATIONS.md) file.
-
-You can cite the `nf-core` publication as follows:
-
-> **The nf-core framework for community-curated bioinformatics pipelines.**
->
-> Philip Ewels, Alexander Peltzer, Sven Fillinger, Harshil Patel, Johannes Alneberg, Andreas Wilm, Maxime Ulysse Garcia, Paolo Di Tommaso & Sven Nahnsen.
->
-> _Nat Biotechnol._ 2020 Feb 13. doi: [10.1038/s41587-020-0439-x](https://dx.doi.org/10.1038/s41587-020-0439-x).
+Written by [msagniez](https://github.com/msagniez) ([chusj-pigu](https://github.com/chusj-pigu)), based on the nf-core template. Third-party tools are listed in [CITATIONS.md](CITATIONS.md).
