@@ -139,7 +139,12 @@ workflow CNVANALYSIS {
     // closing div (rank n+1). The rank is kept in meta to put the pieces back in order.
     ch_cnv_markup = ch_cnv_tab_list
         .flatMap { tabs ->
-            def items = [ [ cnv_project + [rank: 0], "::: {.panel-tabset}\n", "CNV", "cnv-tabs-open" ] ]
+            // Disclaimer shown as a callout box above the tabs (written by QUARTO_TEXT as-is, so quotes are safe here)
+            def disclaimer = '::: {.callout-important title="Disclaimer"}\n' +
+                             'Only **arm-level** CNV events should be considered for interpretation. ' +
+                             '**Focal** CNV events are not reliable and should be interpreted with caution.\n' +
+                             ':::\n\n'
+            def items = [ [ cnv_project + [rank: 0], disclaimer + "::: {.panel-tabset}\n", "CNV", "cnv-tabs-open" ] ]
             tabs.eachWithIndex { tab, i ->
                 def (order, title, description, dirs) = tab
                 items << [ cnv_project + [rank: i + 1], "\n## ${title}\n\n${description}\n", "CNV", "cnv-tab-${i + 1}" ]
@@ -165,7 +170,7 @@ workflow CNVANALYSIS {
             }
             dirs << markup[-1][2]
             tuple(cnv_project, "CNV", dirs,
-                "Copy number profiles for each sample, one tab per CNV caller.\n Disclaimer: In this section, only arm-level CNV event should be considered for interpretation. Focal CNV events are not reliable and should be interpreted with caution.")
+                "Copy number profiles for each sample, one tab per CNV caller.")
         }
 
     QUARTO_SECTION_CNV(
