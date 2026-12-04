@@ -16,7 +16,9 @@ process NASVAR_COVERAGE {
         path(bam),
         path(bai),
         path(json),
-        path(repeats_bed)
+        path(repeats_bed),
+        path(ref_fasta),        // reference genome FASTA: needed by NASVAR to compute per-bin GC content
+        path(ref_fai)           // its .fai index (staged next to the FASTA)
 
     output:
     tuple val(meta),
@@ -38,6 +40,7 @@ process NASVAR_COVERAGE {
         --reference ${json} \\
         --bam ${bam} \\
         --repeats ${repeats_bed} \\
+        --ref-fasta ${ref_fasta} \\
         --out-prefix output/${prefix} \\
         ${args}
 

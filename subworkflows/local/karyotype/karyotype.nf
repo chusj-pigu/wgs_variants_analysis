@@ -16,9 +16,10 @@ workflow KARYOTYPE {
     main:
     ch_versions = Channel.empty() // For collecting version info
 
-    //Prepare NASVAR_COVERAGE input channel
-    ch_ref_coverage = ch_ref.map { meta, ref, karyotype_ref, karyotype_repeats, karyotype_config, karyotype_cov_cutoff -> 
-            tuple(meta, karyotype_ref, karyotype_repeats)
+    //Prepare NASVAR_COVERAGE input channel: tuple(meta, bam, bai, ref json, repeats bed, ref fasta, ref fai)
+    // The FASTA (+ .fai) lets NASVAR compute per-bin GC content; without it GC correction is silently skipped
+    ch_ref_coverage = ch_ref.map { meta, ref, karyotype_ref, karyotype_repeats, karyotype_config, karyotype_cov_cutoff ->
+            tuple(meta, karyotype_ref, karyotype_repeats, file(ref), file("${ref}.fai", checkIfExists: true))
         }
     
     ch_in_nasvar = bam
