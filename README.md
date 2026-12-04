@@ -1,12 +1,12 @@
 # wgs_variants_analysis (cnvanalysis): development branch
 
 > [!WARNING]
-> This is the **`dev`** branch. It contains features that are still being tested: Delly CNV calling, the tabbed CNV report section, NASVAR CNV plots and NASVAR warnings. Outputs and parameters may change without notice. For production runs, use the [`master`](https://github.com/chusj-pigu/wgs_variants_analysis/tree/master) branch.
+> This is the **`dev`** branch. It contains features that are still being tested: Delly and ichorCNA CNV calling, the tabbed CNV report section, NASVAR CNV plots and NASVAR warnings. Outputs and parameters may change without notice. For production runs, use the [`master`](https://github.com/chusj-pigu/wgs_variants_analysis/tree/master) branch.
 
 A Nextflow (DSL2) pipeline for low-pass whole-genome sequencing from long reads. It takes FastQ files and a reference genome, then:
 
 - maps the reads;
-- calls copy number variants (CNVs) with **QDNAseq** and **Delly**;
+- calls copy number variants (CNVs) with **QDNAseq**, **Delly** and **ichorCNA**;
 - calls structural variants with **Sniffles**;
 - optionally (`--karyotype`), checks chromosome Y coverage and builds a karyotype with **NASVAR**.
 
@@ -18,7 +18,7 @@ All results are gathered into a single HTML report built with **Quarto**.
 | --- | --- | --- |
 | 1. Read QC | `cat` (merge FastQ files per sample), SeqKit stats | `Reads_QC` |
 | 2. Mapping | minimap2 (`-ax lr:hq`), samtools sort/index, cramino | `Mapping_QC` |
-| 3. CNV calling | QDNAseq; Delly `cnv`, then bcftools query and figeno pan-genome plot | `CNV` (QDNAseq and Delly tabs) |
+| 3. CNV calling | QDNAseq; Delly `cnv`, then bcftools query and figeno pan-genome plot; HMMcopy `readCounter`, then ichorCNA (hg38/hg19 only) | `CNV` (QDNAseq, Delly and ichorCNA tabs) |
 | 4. SV calling | Sniffles | – |
 | 5. chrY validation *(with `--karyotype`)* | samtools split on the MSY locus, mosdepth | `chrY_Validation` |
 | 6. Karyotype *(with `--karyotype`)* | NASVAR coverage and karyotype | `Karyotype`, plus the NASVAR tab in `CNV` |
@@ -30,6 +30,7 @@ The `CNV` section has **one tab per CNV caller**. Within each tab, samples are a
 
 - **QDNAseq**: normalised read-count profiles. Window = `--qdnaseq_binsize` kb.
 - **Delly**: genome-wide read-depth copy number plotted with figeno. Gains are shown in red and losses in blue. Window = `--delly_bin_size`, shown in kb.
+- **ichorCNA** (hg38/hg19 samples only): genome-wide copy number of the selected solution, with ichorCNA's colours. Neutral bins are **blue** (unlike Delly), gains dark red, amplifications red, losses dark/light green. The "Tumor Fraction" above the plot is the estimated fraction of cells carrying the changes. Window = `--ichor_bin_size`, shown in kb.
 - **NASVAR** (only with `--karyotype`): NASVAR CNV plots. Any warning NASVAR reports, such as high within-segment spread, is shown in a callout above that sample's plot. The same warning also appears in the `NASVAR warnings` column of the `Karyotype` table.
 
 > [!IMPORTANT]
@@ -87,6 +88,9 @@ Nextflow ≥ 24.04.2 is required.
 | `--karyotype_cov_cutoff` | `1.0` | Low-coverage cutoff for the Karyotype table (minimum `0.1`). When set, it **replaces the samplesheet value for all samples**. When not set, each sample uses its samplesheet value, or `1.0` if there is none. |
 | `--qdnaseq_binsize` | `1000` | QDNAseq bin size, **in kb**. |
 | `--delly_bin_size` | `1000000` | Delly window size and offset (`-i`, `-w`, `-j`), **in bp**. |
+| `--ichor_bin_size` | `1000000` | ichorCNA / HMMcopy window, **in bp**: `10000`, `50000`, `500000` or `1000000`. ichorCNA's panel of normals exists only for `500000` and `1000000`. |
+| `--ichorcna_purity` | `0.5` | Starting guess for the fraction of altered cells; ichorCNA estimates the final value. |
+| `--ichorcna_min_mapq` | `20` | Minimum mapping quality of reads counted for ichorCNA. |
 | `--mapping_small` | `true` | Request a shorter time allocation for mapping (small datasets). |
 | `--msy_locus` | `assets/msy_locus.bed` | MSY region used for chrY validation. |
 | `--report_template` | `assets/templates/report_template.qmd` | Quarto template for the report. |
@@ -109,6 +113,7 @@ Nextflow ≥ 24.04.2 is required.
 └── variants/
     ├── qdnaseq/                QDNAseq calls and plots
     ├── delly/                  Delly BCF, coverage, stats and CNV segments
+    ├── ichorcna/               HMMcopy read counts (.wig), ichorCNA results and plots
     ├── sniffles/               Sniffles SV calls
     ├── ychr_validation/        chrY BAM and mosdepth output   (--karyotype)
     └── nasvar/                 NASVAR coverage and karyotype  (--karyotype)

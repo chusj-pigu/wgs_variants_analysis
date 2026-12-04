@@ -269,7 +269,7 @@ workflow KARYOTYPE {
         .filter { items -> items }
         .map { items -> [items] }       // wrap: combine would otherwise flatten the list into the tuple
         .combine( ch_plots_description )
-        .map { items, description -> tuple(3, "NASVAR", description, items.collect { it[2] }) }
+        .map { items, description -> tuple(4, "NASVAR", description, items.collect { it[2] }) }
 
     /*
     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
