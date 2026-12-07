@@ -172,7 +172,10 @@ workflow CNV_CHECK {
 
     ICHORCNA_PLOT (ch_ichorcna_rdata)
 
+    // --ichorcna false: ichorCNA still runs (results and PNG published in variants/ichorcna),
+    // but no figure reaches Quarto, so the ichorCNA tab is left out of the report
     ch_ichorcna_figure_input = ICHORCNA_PLOT.out.figure
+        .filter { params.ichorcna }
         .join(ch_ref_name)
         .map { meta, figure, ref ->
             def section = "ICHORCNA_CNV"

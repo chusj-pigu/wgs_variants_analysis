@@ -88,6 +88,7 @@ Nextflow ≥ 24.04.2 is required.
 | `--karyotype_cov_cutoff` | `1.0` | Low-coverage cutoff for the Karyotype table (minimum `0.1`). When set, it **replaces the samplesheet value for all samples**. When not set, each sample uses its samplesheet value, or `1.0` if there is none. |
 | `--qdnaseq_binsize` | `1000` | QDNAseq bin size, **in kb**. |
 | `--delly_bin_size` | `1000000` | Delly window size and offset (`-i`, `-w`, `-j`), **in bp**. |
+| `--ichorcna` | `true` | Show the ichorCNA tab in the report. ichorCNA runs either way; with `false`, its results are only in `variants/ichorcna/`. |
 | `--ichor_bin_size` | `1000000` | ichorCNA / HMMcopy window, **in bp**: `10000`, `50000`, `500000` or `1000000`. ichorCNA's panel of normals exists only for `500000` and `1000000`. |
 | `--ichorcna_purity` | `0.5` | Starting guess for the fraction of altered cells; ichorCNA estimates the final value. |
 | `--ichorcna_min_mapq` | `20` | Minimum mapping quality of reads counted for ichorCNA. |
