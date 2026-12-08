@@ -9,6 +9,7 @@ include { CNV_CHECK              } from '../subworkflows/local/cnv_check/cnv_che
 include { SNP_CHECK              } from '../subworkflows/local/snp_check/snp_check.nf'
 include { YCHROM_VALIDATION      } from '../subworkflows/local/ychrom_validation/ychrom_validation.nf'
 include { KARYOTYPE              } from '../subworkflows/local/karyotype/karyotype.nf'
+include { BIAS_ANNOTATION        } from '../subworkflows/local/bias_annotation/bias_annotation.nf'
 include { QUARTO_TEXT            } from '../modules/local/quarto/main.nf'
 include { QUARTO_SECTION         } from '../modules/local/quarto/main.nf'
 include { QUARTO_TEXT    as QUARTO_TEXT_CNV    } from '../modules/local/quarto/main.nf'   // tabset markup of the CNV section
@@ -40,6 +41,9 @@ workflow CNVANALYSIS {
             tuple(meta, ref, karyotype_ref, karyotype_repeats, karyotype_config, karyotype_cov_cutoff)
         }
     }
+
+    // karyotype_repeats BED per sample: also the mask of the bias annotation (--bias_annotation)
+    ch_bias_repeats = ch_samplesheet.map { row -> tuple(row[0], row[4]) }
 
     ch_samplesheet = ch_samplesheet.map { row ->
         def (meta, fastqFiles, ref) = row
@@ -104,7 +108,30 @@ workflow CNVANALYSIS {
             MAPPING.out.mean_cov
         )
     }
-    
+
+    //
+    // Technical-bias annotation of the CNV calls (optional, --bias_annotation)
+    //
+    if (params.bias_annotation) {
+
+        log.info "Bias annotation is enabled. Annotating the CNV calls with the karyotype_repeats BED."
+
+        // NASVAR calls only exist with --karyotype: tuple(meta, coverage.tsv, result.json, NASVAR reference json)
+        ch_bias_nasvar = params.karyotype
+            ? KARYOTYPE.out.nasvar_cov
+                .join(KARYOTYPE.out.nasvar_karyo)
+                .join(ch_karyotype_refs.map { meta, ref, karyotype_ref, karyotype_repeats, karyotype_config, karyotype_cov_cutoff -> tuple(meta, karyotype_ref) })
+            : Channel.empty()
+
+        BIAS_ANNOTATION (
+            ch_bias_repeats,
+            CNV_CHECK.out.qdnaseq_calls_bed.join(CNV_CHECK.out.qdnaseq_segs_bed),
+            CNV_CHECK.out.delly_segs.join(CNV_CHECK.out.delly_cov),
+            CNV_CHECK.out.ichorcna_dir,
+            ch_bias_nasvar
+        )
+    }
+
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -127,6 +154,9 @@ workflow CNVANALYSIS {
     ch_cnv_tabs = CNV_CHECK.out.cnv_tabs
     if (params.karyotype) {
         ch_cnv_tabs = ch_cnv_tabs.mix(KARYOTYPE.out.cnv_tab)
+    }
+    if (params.bias_annotation) {
+        ch_cnv_tabs = ch_cnv_tabs.mix(BIAS_ANNOTATION.out.cnv_tab)
     }
 
     def cnv_project = [id: file(params.outdir).name]
@@ -193,6 +223,9 @@ workflow CNVANALYSIS {
         .mix(QUARTO_SECTION_CNV.out.versions)
     if (params.karyotype) {
         ch_versions = ch_versions.mix(KARYOTYPE.out.versions)
+    }
+    if (params.bias_annotation) {
+        ch_versions = ch_versions.mix(BIAS_ANNOTATION.out.versions)
     }
 
     ch_samples = QC.out.reads

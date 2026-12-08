@@ -1,7 +1,7 @@
 # wgs_variants_analysis (cnvanalysis): development branch
 
 > [!WARNING]
-> This is the **`dev`** branch. It contains features that are still being tested: Delly and ichorCNA CNV calling, the tabbed CNV report section, NASVAR CNV plots and NASVAR warnings. Outputs and parameters may change without notice. For production runs, use the [`master`](https://github.com/chusj-pigu/wgs_variants_analysis/tree/master) branch.
+> This is the **`dev`** branch. It contains features that are still being tested: Delly and ichorCNA CNV calling, the tabbed CNV report section, NASVAR CNV plots, NASVAR warnings and the CNV bias annotation. Outputs and parameters may change without notice. For production runs, use the [`master`](https://github.com/chusj-pigu/wgs_variants_analysis/tree/master) branch.
 
 A Nextflow (DSL2) pipeline for low-pass whole-genome sequencing from long reads. It takes FastQ files and a reference genome, then:
 
@@ -22,7 +22,8 @@ All results are gathered into a single HTML report built with **Quarto**.
 | 4. SV calling | Sniffles | – |
 | 5. chrY validation *(with `--karyotype`)* | samtools split on the MSY locus, mosdepth | `chrY_Validation` |
 | 6. Karyotype *(with `--karyotype`)* | NASVAR coverage and karyotype | `Karyotype`, plus the NASVAR tab in `CNV` |
-| 7. Report | Quarto | – |
+| 7. Bias annotation *(with `--bias_annotation`)* | bedtools intersect of every CNV call with the `karyotype_repeats` BED | `Bias annotation` tab in `CNV` |
+| 8. Report | Quarto | – |
 
 ### CNV section of the report
 
@@ -32,6 +33,7 @@ The `CNV` section has **one tab per CNV caller**. Within each tab, samples are a
 - **Delly**: genome-wide read-depth copy number plotted with figeno. Gains are shown in red and losses in blue. Window = `--delly_bin_size`, shown in kb.
 - **ichorCNA** (hg38/hg19 samples only): genome-wide copy number of the selected solution, with ichorCNA's colours. Neutral bins are **blue** (unlike Delly), gains dark red, amplifications red, losses dark/light green. The "Tumor Fraction" above the plot is the estimated fraction of cells carrying the changes. Window = `--ichor_bin_size`, shown in kb.
 - **NASVAR** (only with `--karyotype`): NASVAR CNV plots. Any warning NASVAR reports, such as high within-segment spread, is shown in a callout above that sample's plot. The same warning also appears in the `NASVAR warnings` column of the `Karyotype` table.
+- **Bias annotation** (only with `--bias_annotation`): one table listing every call of at least `--bias_min_size` from QDNAseq, Delly, ichorCNA and NASVAR (NASVAR only with `--karyotype`; ichorCNA rows are left out with `--ichorcna false`). Calls are **annotated, not removed**. See [Bias annotation](#bias-annotation).
 
 > [!IMPORTANT]
 > Only **arm-level** CNV events should be considered for interpretation. **Focal** CNV events are not reliable.
@@ -53,7 +55,7 @@ Sample1,/path/to/fastq/dir,/path/to/refs/hg38.fa,/path/to/refs/hg38.json,/path/t
 | `path_to_fastq` | yes | **Directory** containing the sample's `.fastq`, `.fq`, `.fastq.gz` or `.fq.gz` files. |
 | `ref` | yes | Reference FASTA. A `.fai` index must exist next to it. The genome name (`hg38`, `hg19`, `mm10`…) is the file name up to the first `.` or `_`: `hg38.fa`, `hg38_noalt.fa` and `hg38.analysisSet.fa` all give `hg38`. |
 | `karyotype_ref` | with `--karyotype` | NASVAR reference (`.json`). |
-| `karyotype_repeats` | with `--karyotype` | NASVAR repeats (`.bed`). |
+| `karyotype_repeats` | with `--karyotype` or `--bias_annotation` | NASVAR repeats (`.bed`). Also the source of the regions used by `--bias_annotation`. It must be on the same genome build as `ref`. |
 | `karyotype_config` | with `--karyotype` | NASVAR config (`.json`). |
 | `karyotype_cov_cutoff` | no | Mean coverage below which the sample is shown as `low_coverage(<cutoff)` in the Karyotype table (NASVAR still runs). Minimum `0.1`. If the column is missing or the cell is empty, `1.0` is used. Ignored when `--karyotype_cov_cutoff` is set on the command line. |
 
@@ -92,9 +94,34 @@ Nextflow ≥ 24.04.2 is required.
 | `--ichor_bin_size` | `1000000` | ichorCNA / HMMcopy window, **in bp**: `10000`, `50000`, `500000` or `1000000`. ichorCNA's panel of normals exists only for `500000` and `1000000`. |
 | `--ichorcna_purity` | `0.5` | Starting guess for the fraction of altered cells; ichorCNA estimates the final value. |
 | `--ichorcna_min_mapq` | `20` | Minimum mapping quality of reads counted for ichorCNA. |
+| `--bias_annotation` | `false` | Annotate CNV calls with their overlap with regions where read depth is unreliable, and add the `Bias annotation` tab. See [Bias annotation](#bias-annotation). |
+| `--bias_min_size` | `1000000` | Calls shorter than this, **in bp**, are not annotated. |
 | `--mapping_small` | `true` | Request a shorter time allocation for mapping (small datasets). |
 | `--msy_locus` | `assets/msy_locus.bed` | MSY region used for chrY validation. |
 | `--report_template` | `assets/templates/report_template.qmd` | Quarto template for the report. |
+
+### Bias annotation
+
+With `--bias_annotation`, each CNV call is scored for technical bias using the `karyotype_repeats` BED of the samplesheet. Samples with no BED in that column are skipped, with a warning. Only three kinds of region from the BED are used:
+
+| Column | Regions in the BED |
+| --- | --- |
+| `Seg. dup. %` | segmental duplications: 4-column lines whose name is the duplicated location, e.g. `chrX:156020216` |
+| `Cen./sat. %` | centromere models (`GJ…` names) and satellite repeats (`ALR/Alpha`, `HSAT…`, `BSR…`, …) |
+| `N gap %` | `N_gap` lines |
+
+Interspersed repeats (Alu, L1…) and short tandem repeats are ignored. They cover about half of every bin, so they cannot tell bins apart. `Unique %` is the share of the call outside all three kinds of region. A bin is **unique** when at least 80% of it is unique.
+
+For tools that report a value per bin (Delly copy number, ichorCNA log2 ratio, NASVAR copy number relative to the autosome median), the pipeline compares the mean value of the call's unique bins with the mean of all its bins. The `Flag` column gives the result:
+
+| Flag | Meaning |
+| --- | --- |
+| `supported` | The unique bins keep at least half of the call's deviation from neutral. |
+| `bias-prone` | The deviation comes only from masked bins, or the bins do not show it at all. Check the call with another tool or in the BAM. |
+| `not assessable` | The call has no unique bin. |
+| `low bias risk` | QDNAseq only. At least 50% of the call is unique. QDNAseq exports only segmented values, so its unique bins cannot be checked. |
+
+NASVAR calls are the arms with a copy number other than 2. Each arm is placed using the centromeres in the NASVAR reference JSON.
 
 ### Profiles
 
@@ -116,6 +143,7 @@ Nextflow ≥ 24.04.2 is required.
     ├── delly/                  Delly BCF, coverage, stats and CNV segments
     ├── ichorcna/               HMMcopy read counts (.wig), ichorCNA results and plots
     ├── sniffles/               Sniffles SV calls
+    ├── bias_annotation/        bias annotation, per sample and tool plus one table for all samples (--bias_annotation)
     ├── ychr_validation/        chrY BAM and mosdepth output   (--karyotype)
     └── nasvar/                 NASVAR coverage and karyotype  (--karyotype)
 ```

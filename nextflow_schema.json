@@ -64,6 +64,23 @@
                 }
             }
         },  
+        "bias_annotation_options": {
+            "title": "Bias annotation options",
+            "type": "object",
+            "properties": {
+                "bias_annotation": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Annotate the CNV calls (QDNAseq, Delly, ichorCNA, and NASVAR with --karyotype) with their overlap with segmental duplications, centromeres/satellites and N gaps of the samplesheet karyotype_repeats BED, and add a Bias annotation tab to the CNV section of the report. Calls are annotated, not removed."
+                },
+                "bias_min_size": {
+                    "type": "integer",
+                    "default": 1000000,
+                    "minimum": 1,
+                    "description": "Calls shorter than this size (bp) are not annotated."
+                }
+            }
+        },
         "reference_genome_options": {
             "title": "Reference genome options",
             "type": "object",
@@ -264,6 +281,9 @@
         },
         {
             "$ref": "#/$defs/karyotype_options"
+        },
+        {
+            "$ref": "#/$defs/bias_annotation_options"
         }
     ]
 }

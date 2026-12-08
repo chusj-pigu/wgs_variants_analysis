@@ -226,6 +226,8 @@ workflow CNV_CHECK {
 
     emit:
     qdnaseq_vcf         = QDNASEQ_CALL.out.call_vcf
+    qdnaseq_calls_bed   = QDNASEQ_CALL.out.calls_bed      // per-bin calls (bias annotation)
+    qdnaseq_segs_bed    = QDNASEQ_CALL.out.segs_bed       // per-bin segment values (bias annotation)
     qdnaseq_plot        = QDNASEQ_CALL.out.cov_png
     delly_segs          = BCFTOOLS_QUERY_CNV.out.output
     delly_cov           = DELLY_CNV.out.cov
