@@ -102,17 +102,18 @@ Nextflow ≥ 24.04.2 is required.
 
 ### Bias annotation
 
-With `--bias_annotation <tools>`, each CNV call of the listed tools is scored for technical bias using the `karyotype_repeats` BED of the samplesheet. Samples with no BED in that column are skipped, with a warning. Only three kinds of region from the BED are used:
+With `--bias_annotation <tools>`, each CNV call of the listed tools is scored for technical bias using the `karyotype_repeats` BED of the samplesheet. Samples with no BED in that column are skipped, with a warning. Only **autosomes** (chr1–22) are annotated: calls and bins on chrX and chrY are left out. The following regions from the BED are used:
 
 | Column | Regions in the BED |
 | --- | --- |
 | `Seg. dup. %` | segmental duplications: 4-column lines whose name is the duplicated location, e.g. `chrX:156020216` |
 | `Cen./sat. %` | centromere models (`GJ…` names) and satellite repeats (`ALR/Alpha`, `HSAT…`, `BSR…`, …) |
 | `N gap %` | `N_gap` lines |
+| `Telomere (bp)` | lines whose name contains `telo`, or telomeric repeat tracts (`(TTAGGG)n`, its rotations and reverse complement). Given as overlap **in bp**, since telomeres are a few kb at most. `NA` when the BED has no such line. Most `(TTAGGG)n` tracts in a RepeatMasker BED are short interstitial copies, so a non-zero value does not mean the call reaches a chromosome end. |
 
 Examples: `--bias_annotation qdnaseq` annotates QDNAseq calls only; `--bias_annotation qdnaseq,nasvar` annotates both (NASVAR needs `--karyotype`). Unknown tool names stop the run. `--bias-annotation` is accepted too.
 
-Interspersed repeats (Alu, L1…) and short tandem repeats are ignored. They cover about half of every bin, so they cannot tell bins apart. `Unique %` is the share of the call outside all three kinds of region. A bin is **unique** when at least 80% of it is unique.
+Interspersed repeats (Alu, L1…) and short tandem repeats are ignored. They cover about half of every bin, so they cannot tell bins apart. `Unique %` is the share of the call outside all of these regions, telomeres included. A bin is **unique** when at least 80% of it is unique.
 
 For tools that report a value per bin (Delly copy number, ichorCNA log2 ratio, NASVAR copy number relative to the autosome median), the pipeline compares the mean value of the call's unique bins with the mean of all its bins. The `Flag` column gives the result:
 

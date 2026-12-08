@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
 # Score each CNV call of one tool for technical bias (--bias_annotation). Calls are annotated, never removed.
 #
-# Usage: bias_score.sh <sample> <tool> <tool.bed> <overlaps.tsv> <min call size (bp)> <out.tsv>
+# Usage: bias_score.sh <sample> <tool> <tool.bed> <overlaps.tsv> <min call size (bp)> <out.tsv> <mask.bed>
 #
 #   tool.bed     : from bias_tool_bed.sh (chrom start end kind id value call; kind C = call, B = bin)
 #   overlaps.tsv : bedtools intersect -a <mask> -b <tool.bed> -wa -wb
 #                  (mask chrom start end category, then the tool.bed line)
+#   mask.bed     : from bias_mask.sh (only read to know whether it has telomere regions)
 #
 # Output (no header, one line per call >= min size):
 #   sample, tool, region (1-based), size (Mb), call, tool value,
-#   % segmental duplication, % centromere/satellite, % N gap, % unique,
+#   % segmental duplication, % centromere/satellite, % N gap, telomere overlap (bp; NA if the mask has
+#   no telomere region), % unique,
 #   unique bins / bins, mean bin signal (all bins), mean bin signal (unique bins), flag
 #
-# Unique = not covered by any of the mask categories. A bin is "unique" when >= 80% of it is unique.
+# Unique = not covered by any of the mask categories (telomeres included). A bin is "unique" when >= 80% of it is unique.
 # Flag:
 #   with bins (Delly, ichorCNA, NASVAR): compares the mean bin signal in the unique bins of the call
 #   with the mean over all its bins (deviation from the neutral level: CN 2, or log2 ratio 0 for ichorCNA)
@@ -28,11 +30,15 @@ toolbed="$3"
 overlaps="$4"
 min_size="$5"
 out="$6"
+mask="$7"
+
+has_telo=0
+awk -F'\t' '$4 == "telomere" { found = 1; exit } END { exit !found }' "$mask" && has_telo=1
 
 base=2
 [ "$tool" = "ichorcna" ] && base=0
 
-awk -F'\t' -v OFS='\t' -v sample="$sample" -v tool="$tool" -v minsize="$min_size" -v base="$base" '
+awk -F'\t' -v OFS='\t' -v sample="$sample" -v tool="$tool" -v minsize="$min_size" -v base="$base" -v has_telo="$has_telo" '
     # Overlaps: masked bp per (call or bin, category). Categories are merged, so sums do not double count.
     FNR == NR {
         s = ($2 > $6) ? $2 : $6
@@ -88,7 +94,7 @@ awk -F'\t' -v OFS='\t' -v sample="$sample" -v tool="$tool" -v minsize="$min_size
             }
 
             print sample, tool, c ":" cs[i] + 1 "-" ce[i], sprintf("%.2f", len / 1e6), cl[i], cv[i],
-                pct(ov[cid[i], "segdup"] / len), pct(ov[cid[i], "cen_sat"] / len), pct(ov[cid[i], "gap"] / len), pct(uniq),
+                pct(ov[cid[i], "segdup"] / len), pct(ov[cid[i], "cen_sat"] / len), pct(ov[cid[i], "gap"] / len), (has_telo ? ov[cid[i], "telomere"] + 0 : "NA"), pct(uniq),
                 bins, mall_s, muni_s, flag
         }
     }

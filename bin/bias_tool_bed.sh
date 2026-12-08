@@ -7,7 +7,7 @@
 #   bias_tool_bed.sh ichorcna <out.bed> <id>.cna.seg
 #   bias_tool_bed.sh nasvar   <out.bed> <*.coverage.tsv> <arms.tsv>
 #
-# Output (0-based BED, sorted, chr1-22/X/Y only), one line per call (kind C) and per bin (kind B):
+# Output (0-based BED, sorted, autosomes chr1-22 only: sex chromosomes are not annotated), one line per call (kind C) and per bin (kind B):
 #   chrom  start  end  kind  id  value  call
 #     calls: value = the tool's own estimate (QDNAseq: segment log2 ratio, Delly: RDCN,
 #            ichorCNA: corrected copy number, NASVAR: arm copy number); call = GAIN/LOSS/...
@@ -20,8 +20,8 @@ tool="$1"
 out="$2"
 shift 2
 
-# Common filter: "chr" prefix and primary chromosomes only
-norm='function norm(c) { if (c !~ /^chr/) c = "chr" c; return (c ~ /^chr([0-9]+|X|Y)$/) ? c : "" }'
+# Common filter: "chr" prefix and autosomes only (chrX / chrY are excluded from the annotation)
+norm='function norm(c) { if (c !~ /^chr/) c = "chr" c; return (c ~ /^chr[0-9]+$/) ? c : "" }'
 
 case "$tool" in
 
@@ -116,6 +116,7 @@ nasvar)
         { print $1, $2, $3, "B", "B" NR, (med > 0 ? sprintf("%.3f", 2 * $4 / med) : "NA"), "." }
     ' bins.tmp > unsorted.bed
     # Arms: "CEN chrom start end" and "ARM chrom p|q|whole CN" lines (built from the NASVAR json files).
+    # Only autosome arms are kept: bins.tmp has no chrX / chrY, so their arms have no extent.
     # Arm extent: first bin start to centromere start (p), centromere end to last bin end (q).
     awk -F'\t' -v OFS='\t' '
         FNR == NR { if (!($1 in lo) || $2 < lo[$1]) lo[$1] = $2; if ($3 > hi[$1]) hi[$1] = $3; next }

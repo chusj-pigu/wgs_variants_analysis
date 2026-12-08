@@ -87,7 +87,8 @@ process BIAS_SCORE {
     tuple val(meta),
         val(tool),
         path(tool_bed),         // from BIAS_TOOL_BED
-        path(overlaps)          // bedtools intersect -a <mask> -b <tool_bed> -wa -wb
+        path(overlaps),         // bedtools intersect -a <mask> -b <tool_bed> -wa -wb
+        path(mask)              // from BIAS_MASK (tells whether telomere regions exist)
     val(min_size)               // calls shorter than this (bp) are not reported
 
     output:
@@ -102,6 +103,6 @@ process BIAS_SCORE {
     script:
     def prefix = task.ext.prefix ?: "${meta.id}"
     """
-    bias_score.sh ${meta.id} ${tool} ${tool_bed} ${overlaps} ${min_size} ${prefix}_${tool}.bias.tsv
+    bias_score.sh ${meta.id} ${tool} ${tool_bed} ${overlaps} ${min_size} ${prefix}_${tool}.bias.tsv ${mask}
     """
 }
