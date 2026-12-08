@@ -300,6 +300,30 @@ def getGenomeName(ref) {
 }
 
 //
+// CNV tools selected for the bias annotation (--bias_annotation qdnaseq,nasvar), in the order given.
+// Not given: [] (no annotation). Also read as --bias-annotation (Nextflow may keep it kebab-case or turn it to camelCase).
+//
+def getBiasTools() {
+    def known = ['qdnaseq', 'delly', 'ichorcna', 'nasvar']
+    def value = params
+        .findAll { k, v -> k in ['bias_annotation', 'bias-annotation', 'biasAnnotation'] && v != null && v != false }
+        .values()
+        .find { v -> true }
+    if (value == null) {
+        return []
+    }
+    if (value == true || !value.toString().trim()) {
+        error("--bias_annotation needs a comma-separated list of tools among ${known.join(', ')} (e.g. --bias_annotation qdnaseq,nasvar)")
+    }
+    def tools   = value.toString().split(',').collect { t -> t.trim().toLowerCase() }.findAll { t -> t }.unique()
+    def unknown = tools - known
+    if (unknown) {
+        error("--bias_annotation: unknown tool(s) ${unknown.join(', ')}. Allowed: ${known.join(', ')}")
+    }
+    return tools
+}
+
+//
 // Get attribute from genome config file e.g. fasta
 //
 def getGenomeAttribute(attribute) {

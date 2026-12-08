@@ -22,7 +22,7 @@ All results are gathered into a single HTML report built with **Quarto**.
 | 4. SV calling | Sniffles | – |
 | 5. chrY validation *(with `--karyotype`)* | samtools split on the MSY locus, mosdepth | `chrY_Validation` |
 | 6. Karyotype *(with `--karyotype`)* | NASVAR coverage and karyotype | `Karyotype`, plus the NASVAR tab in `CNV` |
-| 7. Bias annotation *(with `--bias_annotation`)* | bedtools intersect of every CNV call with the `karyotype_repeats` BED | `Bias annotation` tab in `CNV` |
+| 7. Bias annotation *(with `--bias_annotation <tools>`)* | bedtools intersect of the selected tools' CNV calls with the `karyotype_repeats` BED | `Bias annotation` tab in `CNV` |
 | 8. Report | Quarto | – |
 
 ### CNV section of the report
@@ -33,7 +33,7 @@ The `CNV` section has **one tab per CNV caller**. Within each tab, samples are a
 - **Delly**: genome-wide read-depth copy number plotted with figeno. Gains are shown in red and losses in blue. Window = `--delly_bin_size`, shown in kb.
 - **ichorCNA** (hg38/hg19 samples only): genome-wide copy number of the selected solution, with ichorCNA's colours. Neutral bins are **blue** (unlike Delly), gains dark red, amplifications red, losses dark/light green. The "Tumor Fraction" above the plot is the estimated fraction of cells carrying the changes. Window = `--ichor_bin_size`, shown in kb.
 - **NASVAR** (only with `--karyotype`): NASVAR CNV plots. Any warning NASVAR reports, such as high within-segment spread, is shown in a callout above that sample's plot. The same warning also appears in the `NASVAR warnings` column of the `Karyotype` table.
-- **Bias annotation** (only with `--bias_annotation`): one table listing every call of at least `--bias_min_size` from QDNAseq, Delly, ichorCNA and NASVAR (NASVAR only with `--karyotype`; ichorCNA rows are left out with `--ichorcna false`). Calls are **annotated, not removed**. See [Bias annotation](#bias-annotation).
+- **Bias annotation** (only with `--bias_annotation <tools>`): one table listing every call of at least `--bias_min_size` from the tools listed in `--bias_annotation` only (NASVAR only with `--karyotype`; ichorCNA rows are left out of the report with `--ichorcna false`). Calls are **annotated, not removed**. See [Bias annotation](#bias-annotation).
 
 > [!IMPORTANT]
 > Only **arm-level** CNV events should be considered for interpretation. **Focal** CNV events are not reliable.
@@ -94,7 +94,7 @@ Nextflow ≥ 24.04.2 is required.
 | `--ichor_bin_size` | `1000000` | ichorCNA / HMMcopy window, **in bp**: `10000`, `50000`, `500000` or `1000000`. ichorCNA's panel of normals exists only for `500000` and `1000000`. |
 | `--ichorcna_purity` | `0.5` | Starting guess for the fraction of altered cells; ichorCNA estimates the final value. |
 | `--ichorcna_min_mapq` | `20` | Minimum mapping quality of reads counted for ichorCNA. |
-| `--bias_annotation` | `false` | Annotate CNV calls with their overlap with regions where read depth is unreliable, and add the `Bias annotation` tab. See [Bias annotation](#bias-annotation). |
+| `--bias_annotation` | not set | Comma-separated CNV tools whose calls are annotated: `qdnaseq`, `delly`, `ichorcna`, `nasvar` (e.g. `--bias_annotation qdnaseq,nasvar`). Only those tools are annotated and shown in the `Bias annotation` tab. Not set: no annotation. See [Bias annotation](#bias-annotation). |
 | `--bias_min_size` | `1000000` | Calls shorter than this, **in bp**, are not annotated. |
 | `--mapping_small` | `true` | Request a shorter time allocation for mapping (small datasets). |
 | `--msy_locus` | `assets/msy_locus.bed` | MSY region used for chrY validation. |
@@ -102,13 +102,15 @@ Nextflow ≥ 24.04.2 is required.
 
 ### Bias annotation
 
-With `--bias_annotation`, each CNV call is scored for technical bias using the `karyotype_repeats` BED of the samplesheet. Samples with no BED in that column are skipped, with a warning. Only three kinds of region from the BED are used:
+With `--bias_annotation <tools>`, each CNV call of the listed tools is scored for technical bias using the `karyotype_repeats` BED of the samplesheet. Samples with no BED in that column are skipped, with a warning. Only three kinds of region from the BED are used:
 
 | Column | Regions in the BED |
 | --- | --- |
 | `Seg. dup. %` | segmental duplications: 4-column lines whose name is the duplicated location, e.g. `chrX:156020216` |
 | `Cen./sat. %` | centromere models (`GJ…` names) and satellite repeats (`ALR/Alpha`, `HSAT…`, `BSR…`, …) |
 | `N gap %` | `N_gap` lines |
+
+Examples: `--bias_annotation qdnaseq` annotates QDNAseq calls only; `--bias_annotation qdnaseq,nasvar` annotates both (NASVAR needs `--karyotype`). Unknown tool names stop the run. `--bias-annotation` is accepted too.
 
 Interspersed repeats (Alu, L1…) and short tandem repeats are ignored. They cover about half of every bin, so they cannot tell bins apart. `Unique %` is the share of the call outside all three kinds of region. A bin is **unique** when at least 80% of it is unique.
 
@@ -143,7 +145,7 @@ NASVAR calls are the arms with a copy number other than 2. Each arm is placed us
     ├── delly/                  Delly BCF, coverage, stats and CNV segments
     ├── ichorcna/               HMMcopy read counts (.wig), ichorCNA results and plots
     ├── sniffles/               Sniffles SV calls
-    ├── bias_annotation/        bias annotation, per sample and tool plus one table for all samples (--bias_annotation)
+    ├── bias_annotation/        bias annotation, per sample and selected tool plus one table for all samples (--bias_annotation)
     ├── ychr_validation/        chrY BAM and mosdepth output   (--karyotype)
     └── nasvar/                 NASVAR coverage and karyotype  (--karyotype)
 ```

@@ -1,6 +1,6 @@
-// Technical-bias annotation of CNV calls (--bias_annotation, off by default).
+// Technical-bias annotation of CNV calls (--bias_annotation <tool>[,<tool>...], off by default).
 //
-// Each call of QDNAseq, Delly, ichorCNA and NASVAR is annotated (never removed) with the share of it lying in
+// Each call of the selected tools (QDNAseq, Delly, ichorCNA, NASVAR; channels of the others are empty) is annotated (never removed) with the share of it lying in
 // regions where read depth is unreliable, taken from the samplesheet karyotype_repeats BED: segmental
 // duplications, centromeres / satellites and N gaps. When the tool gives per-bin values, the call's
 // signal is also checked in its "unique" bins (>= 80% outside those regions): a call carried only by
@@ -12,6 +12,7 @@ include { BIAS_TOOL_BED                                } from '../../../modules/
 include { BIAS_SCORE                                   } from '../../../modules/local/bias_annotation/main.nf'
 include { BEDTOOLS_INTERSECT as BEDTOOLS_INTERSECT_BIAS } from '../../../modules/local/bedtools/main.nf'
 include { QUARTO_TABLE_COLNAMES as QUARTO_TABLE_BIAS   } from '../../../modules/local/quarto/main.nf'
+include { getBiasTools                                 } from '../utils_nfcore_cnvanalysis_pipeline'
 
 workflow BIAS_ANNOTATION {
     take:
@@ -139,6 +140,8 @@ workflow BIAS_ANNOTATION {
     */
 
     def project   = file(params.outdir).name
+    def tool_names = [qdnaseq: 'QDNAseq', delly: 'Delly', ichorcna: 'ichorCNA', nasvar: 'NASVAR']
+    def selected  = getBiasTools().collect { t -> tool_names[t] }.join(', ')
     def min_mb    = new BigDecimal(params.bias_min_size.toString()).divide(1000000G).stripTrailingZeros().toPlainString()   // e.g. 1, 0.5
     def col_names = "Sample, Tool, Region, Size (Mb), Call, Tool value, Seg. dup. %, Cen./sat. %, N gap %, Unique %, Unique bins, Mean bin signal (all), Mean bin signal (unique), Flag"
 
@@ -170,7 +173,7 @@ workflow BIAS_ANNOTATION {
     ch_bias_tab = QUARTO_TABLE_BIAS.out.quarto_table
         .map { meta, section, dir ->
             tuple(5, "Bias annotation",
-                "Each CNV call of at least ${min_mb} Mb is annotated with the share of it lying in regions where read depth is unreliable " +
+                "Each CNV call of at least ${min_mb} Mb from the selected tools (${selected}) is annotated with the share of it lying in regions where read depth is unreliable " +
                 "(karyotype_repeats BED of the samplesheet): segmental duplications (**Seg. dup.**), centromeres and satellites (**Cen./sat.**) and N gaps. " +
                 "**Unique %** is the share outside all of them. Calls are annotated, not removed.\n\n" +
                 "When the tool gives per-bin values (Delly and NASVAR: copy number, neutral = 2; ichorCNA: log2 ratio, neutral = 0), the mean bin signal over the call " +

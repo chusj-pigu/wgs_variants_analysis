@@ -21,6 +21,7 @@ include { paramsSummaryMultiqc   } from '../subworkflows/nf-core/utils_nfcore_pi
 include { softwareVersionsToYAML } from '../subworkflows/nf-core/utils_nfcore_pipeline'
 include { methodsDescriptionText } from '../subworkflows/local/utils_nfcore_cnvanalysis_pipeline'
 include { getGenomeName          } from '../subworkflows/local/utils_nfcore_cnvanalysis_pipeline'
+include { getBiasTools           } from '../subworkflows/local/utils_nfcore_cnvanalysis_pipeline'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -110,24 +111,35 @@ workflow CNVANALYSIS {
     }
 
     //
-    // Technical-bias annotation of the CNV calls (optional, --bias_annotation)
+    // Technical-bias annotation of the CNV calls (optional, --bias_annotation <tool>[,<tool>...])
+    // Only the selected tools are annotated; nothing runs when the parameter is not given.
     //
-    if (params.bias_annotation) {
+    def biasTools = getBiasTools()
 
-        log.info "Bias annotation is enabled. Annotating the CNV calls with the karyotype_repeats BED."
+    if (biasTools) {
+
+        log.info "Bias annotation is enabled for: ${biasTools.join(', ')}. Annotating their CNV calls with the karyotype_repeats BED."
+
+        if ('nasvar' in biasTools && !params.karyotype) {
+            log.warn "--bias_annotation nasvar: NASVAR only runs with --karyotype, so no NASVAR call is annotated"
+        }
+        if ('ichorcna' in biasTools && !params.ichorcna) {
+            log.warn "--bias_annotation ichorcna with --ichorcna false: the ichorCNA annotation is published in variants/bias_annotation but left out of the report"
+        }
 
         // NASVAR calls only exist with --karyotype: tuple(meta, coverage.tsv, result.json, NASVAR reference json)
-        ch_bias_nasvar = params.karyotype
+        ch_bias_nasvar = ('nasvar' in biasTools && params.karyotype)
             ? KARYOTYPE.out.nasvar_cov
                 .join(KARYOTYPE.out.nasvar_karyo)
                 .join(ch_karyotype_refs.map { meta, ref, karyotype_ref, karyotype_repeats, karyotype_config, karyotype_cov_cutoff -> tuple(meta, karyotype_ref) })
-            : Channel.empty()
+            : channel.empty()
 
+        // Tools not selected get an empty channel
         BIAS_ANNOTATION (
             ch_bias_repeats,
-            CNV_CHECK.out.qdnaseq_calls_bed.join(CNV_CHECK.out.qdnaseq_segs_bed),
-            CNV_CHECK.out.delly_segs.join(CNV_CHECK.out.delly_cov),
-            CNV_CHECK.out.ichorcna_dir,
+            'qdnaseq'  in biasTools ? CNV_CHECK.out.qdnaseq_calls_bed.join(CNV_CHECK.out.qdnaseq_segs_bed) : channel.empty(),
+            'delly'    in biasTools ? CNV_CHECK.out.delly_segs.join(CNV_CHECK.out.delly_cov)               : channel.empty(),
+            'ichorcna' in biasTools ? CNV_CHECK.out.ichorcna_dir                                           : channel.empty(),
             ch_bias_nasvar
         )
     }
@@ -155,7 +167,7 @@ workflow CNVANALYSIS {
     if (params.karyotype) {
         ch_cnv_tabs = ch_cnv_tabs.mix(KARYOTYPE.out.cnv_tab)
     }
-    if (params.bias_annotation) {
+    if (biasTools) {
         ch_cnv_tabs = ch_cnv_tabs.mix(BIAS_ANNOTATION.out.cnv_tab)
     }
 
@@ -224,7 +236,7 @@ workflow CNVANALYSIS {
     if (params.karyotype) {
         ch_versions = ch_versions.mix(KARYOTYPE.out.versions)
     }
-    if (params.bias_annotation) {
+    if (biasTools) {
         ch_versions = ch_versions.mix(BIAS_ANNOTATION.out.versions)
     }
 

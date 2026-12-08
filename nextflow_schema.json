@@ -69,9 +69,9 @@
             "type": "object",
             "properties": {
                 "bias_annotation": {
-                    "type": "boolean",
-                    "default": false,
-                    "description": "Annotate the CNV calls (QDNAseq, Delly, ichorCNA, and NASVAR with --karyotype) with their overlap with segmental duplications, centromeres/satellites and N gaps of the samplesheet karyotype_repeats BED, and add a Bias annotation tab to the CNV section of the report. Calls are annotated, not removed."
+                    "type": "string",
+                    "pattern": "^\\s*(qdnaseq|delly|ichorcna|nasvar)\\s*(,\\s*(qdnaseq|delly|ichorcna|nasvar)\\s*)*$",
+                    "description": "Comma-separated list of CNV tools whose calls are annotated with their overlap with segmental duplications, centromeres/satellites and N gaps of the samplesheet karyotype_repeats BED (qdnaseq, delly, ichorcna, nasvar; nasvar needs --karyotype). Only the listed tools are reported in the Bias annotation tab of the CNV section. Not set: no annotation. Calls are annotated, not removed."
                 },
                 "bias_min_size": {
                     "type": "integer",
