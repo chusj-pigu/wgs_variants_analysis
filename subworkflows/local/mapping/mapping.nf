@@ -1,4 +1,5 @@
 // Import modules
+include { getGenomeName } from '../utils_nfcore_cnvanalysis_pipeline'   // genome build from the reference file name
 include { MINIMAP2_ALIGN         } from '../../../modules/local/minimap2/main.nf'         // minimap2 alignment
 include { SAMTOOLS_TOBAM         } from '../../../modules/local/samtools/main.nf'         // Convert SAM to BAM
 include { SAMTOOLS_SORT          } from '../../../modules/local/samtools/main.nf'         // Sort BAM
@@ -65,7 +66,7 @@ workflow MAPPING {
         .join (ch_samplesheet)
         .map { meta, stats, fastqfiles, ref ->
             def project = file(params.outdir).name
-            def refname = file(ref).name.replaceAll(/\.(fa|fasta)(\.gz)?$/, '')
+            def refname = getGenomeName(ref)
             tuple(project, meta.id, refname, stats)
         }
         .collectFile(sort: true) { project, sample, refname, stats ->

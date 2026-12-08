@@ -51,7 +51,7 @@ Sample1,/path/to/fastq/dir,/path/to/refs/hg38.fa,/path/to/refs/hg38.json,/path/t
 | --- | --- | --- |
 | `sample` | yes | Sample ID, with no spaces. Used to sort samples in the report. |
 | `path_to_fastq` | yes | **Directory** containing the sample's `.fastq`, `.fq`, `.fastq.gz` or `.fq.gz` files. |
-| `ref` | yes | Reference FASTA. A `.fai` index must exist next to it. The genome name (`hg38`, `hg19`, `mm10`…) is read from the file name: `hg38.fa` and `hg38_xyz.fa` both give `hg38`. |
+| `ref` | yes | Reference FASTA. A `.fai` index must exist next to it. The genome name (`hg38`, `hg19`, `mm10`…) is the file name up to the first `.` or `_`: `hg38.fa`, `hg38_noalt.fa` and `hg38.analysisSet.fa` all give `hg38`. |
 | `karyotype_ref` | with `--karyotype` | NASVAR reference (`.json`). |
 | `karyotype_repeats` | with `--karyotype` | NASVAR repeats (`.bed`). |
 | `karyotype_config` | with `--karyotype` | NASVAR config (`.json`). |

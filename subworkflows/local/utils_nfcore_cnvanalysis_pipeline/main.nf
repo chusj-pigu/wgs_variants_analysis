@@ -291,6 +291,15 @@ def validateInputSamplesheet(input, Boolean withKaryotype) {
 }
 
 //
+// Genome build name from a reference FASTA path: the file name up to the first '.' or '_'.
+//   hg38.fa, hg38.fa.gz, hg38_noalt.fa, hg38.analysisSet.fa -> hg38
+// Used to pick build-specific resources (QDNAseq, Delly, ichorCNA, Sniffles) and shown in the report.
+//
+def getGenomeName(ref) {
+    return file(ref.toString()).name.replaceAll(/[._].*$/, '')
+}
+
+//
 // Get attribute from genome config file e.g. fasta
 //
 def getGenomeAttribute(attribute) {

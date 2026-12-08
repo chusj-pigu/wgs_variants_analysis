@@ -1,4 +1,5 @@
 // Import modules
+include { getGenomeName } from '../utils_nfcore_cnvanalysis_pipeline'   // genome build from the reference file name
 include { NASVAR_COVERAGE                        } from '../../../modules/local/nasvar_dev/main.nf'
 include { NASVAR_KARYOTYPE                       } from '../../../modules/local/nasvar_dev/main.nf'
 include { QUARTO_TABLE_COLNAMES as QUARTO_TABLE1 } from '../../../modules/local/quarto/main.nf'
@@ -128,7 +129,7 @@ workflow KARYOTYPE {
     ch_nasvar_summary = ch_karyo_with_cov
         .map { meta, json, ref, cov, cutoff, warnings ->
             def project = file(params.outdir).name
-            def refname = file(ref).name.replaceAll(/\.(fa|fasta)(\.gz)?$/, '')
+            def refname = getGenomeName(ref)
             // Parse nasvar's json output into a lookup map
             def karyo_result = new groovy.json.JsonSlurper()
                 .parse(json.toFile())
@@ -219,7 +220,7 @@ workflow KARYOTYPE {
     ch_figure_input = NASVAR_KARYOTYPE.out.karyo_gc_corrected_svg
         .join( ch_ref.map { meta, ref, karyotype_ref, karyotype_repeats, karyotype_config, karyotype_cov_cutoff -> tuple(meta, ref) } )
         .map { meta, figure, ref ->
-            def refname = file(ref).name.replaceAll(/\.(fa|fasta)(\.gz)?$/, '')
+            def refname = getGenomeName(ref)
             def section = "NASVAR_CNV"
             def process = "cnv-nasvar-${meta.id}"
             def caption = "GC-corrected coverage plot for ${meta.id} on ${refname} aligned BAM files (no filtering)"

@@ -19,6 +19,7 @@ include { paramsSummaryMap       } from 'plugin/nf-schema'
 include { paramsSummaryMultiqc   } from '../subworkflows/nf-core/utils_nfcore_pipeline'
 include { softwareVersionsToYAML } from '../subworkflows/nf-core/utils_nfcore_pipeline'
 include { methodsDescriptionText } from '../subworkflows/local/utils_nfcore_cnvanalysis_pipeline'
+include { getGenomeName          } from '../subworkflows/local/utils_nfcore_cnvanalysis_pipeline'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -63,7 +64,7 @@ workflow CNVANALYSIS {
 
     // Prep reference channel with refID only
     ch_ref = ch_samplesheet.map { meta, fastqFiles, ref -> 
-    def refName = file(ref).name.replaceAll(/.fa/, '').replaceAll(/_.*$/, '')
+    def refName = getGenomeName(ref)
     tuple(meta, refName, ref)
     }
 
@@ -75,7 +76,7 @@ workflow CNVANALYSIS {
 
     // Prep reference channel and bam channel for SNP_check
     ch_refinfo = ch_samplesheet.map { meta, fastqFiles, ref -> 
-    def refName = file(ref).name.replaceAll(/.fa/, '').replaceAll(/_.*$/, '')
+    def refName = getGenomeName(ref)
     tuple(meta, refName, ref, ref + '.fai')
     }
     ch_baminfo = ch_samplesheet.map{item -> item[0]}
