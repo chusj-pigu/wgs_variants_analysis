@@ -73,6 +73,12 @@
                     "pattern": "^\\s*(qdnaseq|delly|ichorcna|nasvar)\\s*(,\\s*(qdnaseq|delly|ichorcna|nasvar)\\s*)*$",
                     "description": "Comma-separated list of CNV tools whose calls are annotated with their overlap with segmental duplications, centromeres/satellites and N gaps of the samplesheet karyotype_repeats BED (qdnaseq, delly, ichorcna, nasvar; nasvar needs --karyotype). Only the listed tools are reported in the Bias annotation tab of the CNV section. Not set: no annotation. Calls are annotated, not removed."
                 },
+                "bias_sv_min_size": {
+                    "type": "integer",
+                    "default": 10000,
+                    "minimum": 1,
+                    "description": "SV report section: smallest Sniffles deletion, duplication, inversion or insertion (bp) listed for the CNV segments flagged low bias risk. Breakends (BND) are always listed."
+                },
                 "bias_min_size": {
                     "type": "integer",
                     "default": 1000000,

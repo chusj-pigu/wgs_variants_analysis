@@ -19,7 +19,7 @@ All results are gathered into a single HTML report built with **Quarto**.
 | 1. Read QC | `cat` (merge FastQ files per sample), SeqKit stats | `Reads_QC` |
 | 2. Mapping | minimap2 (`-ax lr:hq`), samtools sort/index, cramino | `Mapping_QC` |
 | 3. CNV calling | QDNAseq; Delly `cnv`, then bcftools query and figeno pan-genome plot; HMMcopy `readCounter`, then ichorCNA (hg38/hg19 only) | `CNV` (QDNAseq, Delly and ichorCNA tabs) |
-| 4. SV calling | Sniffles | – |
+| 4. SV calling | Sniffles | `SV` *(with `--bias_annotation qdnaseq`)*: SVs of the `low bias risk` CNV segments |
 | 5. chrY validation *(with `--karyotype`)* | samtools split on the MSY locus, mosdepth | `chrY_Validation` |
 | 6. Karyotype *(with `--karyotype`)* | NASVAR coverage and karyotype | `Karyotype`, plus the NASVAR tab in `CNV` |
 | 7. Bias annotation *(with `--bias_annotation <tools>`)* | bedtools intersect of the selected tools' CNV calls with the `karyotype_repeats` BED | `Bias annotation` tab in `CNV` |
@@ -45,8 +45,8 @@ The `CNV` section has **one tab per CNV caller**. Within each tab, samples are a
 Pass a CSV file with `--input`. Each row is one sample (or one run of a sample: rows that share a `sample` name are merged).
 
 ```csv
-sample,path_to_fastq,ref,karyotype_ref,karyotype_repeats,karyotype_config,karyotype_cov_cutoff
-Sample1,/path/to/fastq/dir,/path/to/refs/hg38.fa,/path/to/refs/hg38.json,/path/to/refs/repeat_hg38.bed,/path/to/refs/nasvar_config.json,1
+sample,path_to_fastq,ref,karyotype_ref,karyotype_repeats,karyotype_config,karyotype_cov_cutoff,sv_min_support
+Sample1,/path/to/fastq/dir,/path/to/refs/hg38.fa,/path/to/refs/hg38.json,/path/to/refs/repeat_hg38.bed,/path/to/refs/nasvar_config.json,1,
 ```
 
 | Column | Required | Description |
@@ -58,6 +58,7 @@ Sample1,/path/to/fastq/dir,/path/to/refs/hg38.fa,/path/to/refs/hg38.json,/path/t
 | `karyotype_repeats` | with `--karyotype` or `--bias_annotation` | NASVAR repeats (`.bed`). Also the source of the regions used by `--bias_annotation`. It must be on the same genome build as `ref`. |
 | `karyotype_config` | with `--karyotype` | NASVAR config (`.json`). |
 | `karyotype_cov_cutoff` | no | Mean coverage below which the sample is shown as `low_coverage(<cutoff)` in the Karyotype table (NASVAR still runs). Minimum `0.1`. If the column is missing or the cell is empty, `1.0` is used. Ignored when `--karyotype_cov_cutoff` is set on the command line. |
+| `sv_min_support` | no | `SV` section only (`--bias_annotation qdnaseq`): fewest Sniffles supporting reads for an SV to be listed. Minimum `1`. If the column is missing or the cell is empty, the sample's mean coverage (cramino, `Mapping_QC` table) is used. |
 
 See [assets/samplesheet.csv](assets/samplesheet.csv) for an example.
 
@@ -96,6 +97,7 @@ Nextflow ≥ 24.04.2 is required.
 | `--ichorcna_min_mapq` | `20` | Minimum mapping quality of reads counted for ichorCNA. |
 | `--bias_annotation` | not set | Comma-separated CNV tools whose calls are annotated: `qdnaseq`, `delly`, `ichorcna`, `nasvar` (e.g. `--bias_annotation qdnaseq,nasvar`). Only those tools are annotated and shown in the `Bias annotation` tab. Not set: no annotation. See [Bias annotation](#bias-annotation). |
 | `--bias_min_size` | `1000000` | Calls shorter than this, **in bp**, are not annotated. |
+| `--bias_sv_min_size` | `10000` | `SV` section: smallest Sniffles deletion, duplication, inversion or insertion, **in bp**, listed for the `low bias risk` segments. Breakends (BND) are always listed. |
 | `--mapping_small` | `true` | Request a shorter time allocation for mapping (small datasets). |
 | `--msy_locus` | `assets/msy_locus.bed` | MSY region used for chrY validation. |
 | `--report_template` | `assets/templates/report_template.qmd` | Quarto template for the report. |
@@ -126,6 +128,16 @@ For tools that report a value per bin (Delly copy number, ichorCNA log2 ratio, N
 
 NASVAR calls are the arms with a copy number other than 2. Each arm is placed using the centromeres in the NASVAR reference JSON.
 
+#### SV section
+
+For every segment flagged `low bias risk` (QDNAseq), the `SV` section of the report lists the Sniffles SVs found in that segment. Each segment is widened by one QDNAseq bin on each side, so SVs at its breakpoints are included even when the segment edge is off by a bin.
+
+- **Listed:** Sniffles SVs with FILTER `PASS`, on autosomes, with at least the minimum number of supporting reads (`SUPPORT`). That minimum is the samplesheet `sv_min_support`, or by default the sample's mean coverage. The value used for each sample is shown under the section description. If neither is available, SVs are not filtered on support, with a warning. Deletions, duplications, inversions and insertions are included if they are at least `--bias_sv_min_size` long; breakends (BND) are always included.
+- **Columns:** the segment (tool, region, call, value) and the SV (ID, type, region, length, mate breakend for BND, supporting reads, VAF).
+- **`Distance to segment edge (kb)`:** the distance from the nearest SV breakpoint to the nearest segment edge. An SV with a breakpoint close to an edge supports the copy-number change.
+- **Rows** are sorted by sample, segment, then SV position. The section is left out when no SV is found.
+
+
 ### Profiles
 
 | Profile | Use |
@@ -146,12 +158,13 @@ NASVAR calls are the arms with a copy number other than 2. Each arm is placed us
     ├── delly/                  Delly BCF, coverage, stats and CNV segments
     ├── ichorcna/               HMMcopy read counts (.wig), ichorCNA results and plots
     ├── sniffles/               Sniffles SV calls
-    ├── bias_annotation/        bias annotation, per sample and selected tool plus one table for all samples (--bias_annotation)
+    ├── bias_annotation/        bias annotation, per sample and selected tool plus one table for all samples (--bias_annotation),
+    │                           and <outdir name>_low_bias_risk_sv.tsv (Sniffles SVs of the low bias risk segments)
     ├── ychr_validation/        chrY BAM and mosdepth output   (--karyotype)
     └── nasvar/                 NASVAR coverage and karyotype  (--karyotype)
 ```
 
-Report sections, in order: `Reads_QC`, `Mapping_QC`, `CNV`, `chrY_Validation`, `Karyotype`, `Software Versions`.
+Report sections, in order: `Reads_QC`, `Mapping_QC`, `CNV`, `SV` (with `--bias_annotation qdnaseq`, when at least one Sniffles SV is found in a `low bias risk` segment), `chrY_Validation`, `Karyotype`, `Software Versions`.
 
 ## Credits
 

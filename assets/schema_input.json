@@ -70,6 +70,17 @@
                     },
                     { "type": "string", "maxLength": 0 }
                 ]
+            },
+            "sv_min_support": {
+                "errorMessage": "SV minimum support must be a number >= 1, or left empty (then the sample's mean coverage is used)",
+                "meta": ["sv_min_support"],
+                "anyOf": [
+                    {
+                        "type": "number",
+                        "minimum": 1
+                    },
+                    { "type": "string", "maxLength": 0 }
+                ]
             }
 
         },

@@ -10,6 +10,10 @@
 include { BIAS_MASK                                    } from '../../../modules/local/bias_annotation/main.nf'
 include { BIAS_TOOL_BED                                } from '../../../modules/local/bias_annotation/main.nf'
 include { BIAS_SCORE                                   } from '../../../modules/local/bias_annotation/main.nf'
+include { BIAS_SV_BED                                  } from '../../../modules/local/bias_annotation/main.nf'
+include { BEDTOOLS_INTERSECT as BEDTOOLS_INTERSECT_SV   } from '../../../modules/local/bedtools/main.nf'
+include { QUARTO_TABLE_COLNAMES as QUARTO_TABLE_SV     } from '../../../modules/local/quarto/main.nf'
+include { QUARTO_SECTION as QUARTO_SECTION_SV          } from '../../../modules/local/quarto/main.nf'
 include { BEDTOOLS_INTERSECT as BEDTOOLS_INTERSECT_BIAS } from '../../../modules/local/bedtools/main.nf'
 include { QUARTO_TABLE_COLNAMES as QUARTO_TABLE_BIAS   } from '../../../modules/local/quarto/main.nf'
 include { getBiasTools                                 } from '../utils_nfcore_cnvanalysis_pipeline'
@@ -21,6 +25,8 @@ workflow BIAS_ANNOTATION {
     delly           // tuple(meta, Delly segments (bcftools query), *.cov.gz)
     ichorcna        // tuple(meta, ichorCNA output files)
     nasvar          // tuple(meta, *.coverage.tsv, *.result.json, NASVAR reference json); empty without --karyotype
+    sniffles        // tuple(meta, Sniffles SV vcf.gz): SVs listed for the "low bias risk" segments (SV report section)
+    mean_cov        // tuple(meta, mean coverage) from MAPPING (cramino): default minimum SV support
 
     main:
 
@@ -150,13 +156,15 @@ workflow BIAS_ANNOTATION {
     ch_tables = BIAS_SCORE.out.table.map { meta, tool, table -> table }
 
     // Published table (all tools), sorted by sample then tool
+    // (copied rather than written with collectFile(storeDir:), which kept an older file on -resume)
+    def bias_outdir = "${params.outdir}/variants/bias_annotation"
     ch_tables
         .collectFile(
             name     : "${project}_bias_annotation.tsv",
             seed     : col_names.split(/,\s*/).join('\t') + '\n',
-            sort     : { f -> f.name },
-            storeDir : "${params.outdir}/variants/bias_annotation"
+            sort     : { f -> f.name }
         )
+        .subscribe { f -> file(bias_outdir).mkdirs(); f.copyTo("${bias_outdir}/${f.name}") }
 
     // Report table: --ichorcna false also leaves the ichorCNA calls out of it
     ch_report_table = BIAS_SCORE.out.table
@@ -187,12 +195,159 @@ workflow BIAS_ANNOTATION {
                 [dir])
         }
 
+    /*
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+        SNIFFLES SVs OF THE "LOW BIAS RISK" SEGMENTS (SV report section)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    */
+
+    // "low bias risk" is only given to QDNAseq segments. Each segment is padded by one QDNAseq bin on both sides,
+    // so SVs at its breakpoints are kept even when the segment edge is off by a bin.
+    // Segments as one line per segment: "chrom,start,end,region,tool|call,value" (0-based padded start, padded end)
+    def sv_pad = (params.qdnaseq_binsize as Long) * 1000       // qdnaseq_binsize is in kb
+
+    ch_low_risk = BIAS_SCORE.out.table
+        .map { meta, tool, table ->
+            def lines = table.readLines()
+                .collect { line -> line.split('\t') }
+                .findAll { f -> f.size() >= 15 && f[-1] == 'low bias risk' }
+                .collect { f ->
+                    def m = (f[2] =~ /^(.+):(\d+)-(\d+)$/)
+                    m.matches()
+                        ? [m.group(1), Math.max(0L, (m.group(2) as Long) - 1 - sv_pad), (m.group(3) as Long) + sv_pad, f[2], "${f[1]}|${f[4]}", f[5]].join(',')
+                        : null
+                }
+                .findAll { line -> line }
+            tuple(meta.id, lines)
+        }
+        .groupTuple()
+        .map { id, lines -> tuple(id, lines.flatten()) }
+        .filter { id, lines -> lines }
+
+    // Minimum Sniffles SUPPORT (reads) per sample: samplesheet sv_min_support (stored in meta), else the sample's
+    // mean coverage (cramino, Mapping_QC table). No filter if neither is available.
+    // tuple(sample id, min support, source shown in the report)
+    ch_min_support = mean_cov
+        .map { meta, cov ->
+            def sheet  = meta.sv_min_support
+            def covNum = cov?.toString()?.replaceAll(/[^\d.]/, '')
+            if (sheet != null && sheet != '' && sheet != []) {
+                return tuple(meta.id, sheet as Double, 'samplesheet')
+            }
+            if (covNum) {
+                return tuple(meta.id, covNum as Double, 'mean coverage')
+            }
+            log.warn "SV section: no sv_min_support and no mean coverage for ${meta.id}, its SVs are not filtered on support"
+            tuple(meta.id, 0d, 'none')
+        }
+
+    ch_in_sv_bed = sniffles
+        .map { meta, vcf -> tuple(meta.id, meta, vcf) }
+        .join(ch_low_risk)
+        .join(ch_min_support)
+        .map { id, meta, vcf, lines, min_support, source -> tuple(meta, vcf, lines.join(';'), min_support) }
+
+    BIAS_SV_BED (ch_in_sv_bed, params.bias_sv_min_size)
+
+    // bedtools intersect -a <padded segments> -b <SVs> -wa -wb (multiMap keeps each sample's two files paired)
+    ch_in_intersect_sv = BIAS_SV_BED.out.beds
+        .multiMap { meta, segments, svs ->
+            svs      : tuple(meta, svs, [])
+            segments : segments
+        }
+
+    BEDTOOLS_INTERSECT_SV (
+        ch_in_intersect_sv.svs,
+        ch_in_intersect_sv.segments,
+        'sv',
+        'tsv'
+    )
+
+    // One row per (segment, SV): segment columns 1-6, SV columns 7-15
+    def sv_col_names = "Sample, Tool, Segment, Segment call, Segment value, SV ID, SV type, SV region, SV length (bp), Mate breakend, Support (reads), VAF, Distance to segment edge (kb)"
+
+    ch_sv_rows = BEDTOOLS_INTERSECT_SV.out.mapped_features
+        .map { meta, overlaps ->
+            def rows = overlaps.readLines()
+                .collect { line -> line.split('\t') }
+                .findAll { f -> f.size() >= 15 }
+                .collect { f ->
+                    def m       = (f[3] =~ /^(?:chr)?(.+):(\d+)-(\d+)$/)
+                    m.matches()
+                    def chr_num = m.group(1).isInteger() ? (m.group(1) as Integer) : 99
+                    def seg_s   = m.group(2) as Long
+                    def seg_e   = m.group(3) as Long
+                    def (seg_tool, seg_call) = f[4].tokenize('|')
+                    def sv_s    = (f[7] as Long) + 1
+                    def sv_e    = f[8] as Long
+                    def dist_kb = [sv_s - seg_s, sv_s - seg_e, sv_e - seg_s, sv_e - seg_e].collect { d -> Math.abs(d) }.min() / 1000
+                    [[chr_num, seg_s, sv_s], [meta.id, seg_tool, f[3], seg_call, f[5], f[9], f[10], "${f[6]}:${sv_s}-${sv_e}", f[11], f[14], f[12], f[13],
+                            String.format(Locale.ROOT, '%.1f', dist_kb as Double)].join('\t')]
+                }
+                .sort { a, b -> (a[0][0] <=> b[0][0]) ?: (a[0][1] <=> b[0][1]) ?: (a[0][2] <=> b[0][2]) }   // segment, then SV position
+                .collect { row -> row[1] }
+            tuple(meta.id, rows)
+        }
+        .filter { id, rows -> rows }
+
+    // One table for all samples, sorted by sample (published with a header, and in the report)
+    ch_sv_table = ch_sv_rows
+        .toSortedList { a, b -> a[0] <=> b[0] }
+        .filter { samples -> samples }
+        .map { samples -> samples.collect { s -> s[1] }.flatten().join('\n') + '\n' }
+
+    ch_sv_table
+        .collectFile(
+            name     : "${project}_low_bias_risk_sv.tsv",
+            seed     : sv_col_names.split(/,\s*/).join('\t') + '\n'
+        )
+        .subscribe { f -> file(bias_outdir).mkdirs(); f.copyTo("${bias_outdir}/${f.name}") }
+
+    def sv_min_kb = new BigDecimal(params.bias_sv_min_size.toString()).divide(1000G).stripTrailingZeros().toPlainString()
+
+    ch_in_quarto_sv = ch_sv_table
+        .collectFile(name: "${project}_low_bias_risk_sv_report.tsv")
+        .map { table ->
+            def caption = "Sniffles SVs of the low bias risk CNV segments for ${project}"
+            tuple([id: project], table, caption, sv_col_names, "SV", "sv-low-bias-risk")
+        }
+
+    QUARTO_TABLE_SV (ch_in_quarto_sv)
+
+    def sv_description = "Sniffles structural variants (FILTER PASS) found in the CNV segments flagged **low bias risk** in the Bias annotation tab of the CNV section " +
+        "(QDNAseq segments, padded by one QDNAseq bin on each side). Deletions, duplications, inversions and insertions of at least ${sv_min_kb} kb are listed, " +
+        "as well as every breakend (BND, with its **Mate breakend**). An SV whose breakpoint lies close to a segment edge (**Distance to segment edge**) " +
+        "supports the copy-number change. Sex chromosomes are not included. " +
+        "Only SVs with at least the minimum number of supporting reads are listed: the samplesheet **sv_min_support**, or by default the sample's mean coverage (Mapping_QC)."
+
+    // Thresholds actually used, listed under the description
+    ch_support_text = ch_min_support
+        .join(ch_in_sv_bed.map { meta, vcf, lines, min_support -> tuple(meta.id, true) })    // samples of the SV section only
+        .map { id, min_support, source, in_section -> tuple(id, min_support, source) }
+        .toSortedList { a, b -> a[0] <=> b[0] }
+        .map { rows ->
+            "\n\nMinimum supporting reads: " +
+            rows.collect { id, min_support, source ->
+                "${id} = ${String.format(Locale.ROOT, '%.1f', min_support as Double)} (${source})"
+            }.join(', ') + "."
+        }
+
+    ch_in_section_sv = QUARTO_TABLE_SV.out.quarto_table
+        .combine(ch_support_text)
+        .map { meta, section, dir, support_text -> tuple(meta, section, [dir], sv_description + support_text) }
+
+    QUARTO_SECTION_SV (ch_in_section_sv)
+
     ch_versions = BIAS_MASK.out.versions
                     .mix(BEDTOOLS_INTERSECT_BIAS.out.versions)
                     .mix(QUARTO_TABLE_BIAS.out.versions)
+                    .mix(BEDTOOLS_INTERSECT_SV.out.versions)
+                    .mix(QUARTO_TABLE_SV.out.versions)
+                    .mix(QUARTO_SECTION_SV.out.versions)
 
     emit:
     tables   = BIAS_SCORE.out.table      // tuple(meta, tool, table) per sample and tool
     cnv_tab  = ch_bias_tab               // Bias annotation tab of the CNV report section
+    sv_section = QUARTO_SECTION_SV.out.quarto_section   // SV report section (Sniffles SVs of the "low bias risk" segments)
     versions = ch_versions
 }

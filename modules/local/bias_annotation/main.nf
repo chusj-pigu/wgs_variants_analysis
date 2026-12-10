@@ -106,3 +106,37 @@ process BIAS_SCORE {
     bias_score.sh ${meta.id} ${tool} ${tool_bed} ${overlaps} ${min_size} ${prefix}_${tool}.bias.tsv ${mask}
     """
 }
+
+process BIAS_SV_BED {
+    // TODO : SET FIXED VERSION WHEN PIPELINE IS STABLE
+    container 'ghcr.io/chusj-pigu/bedtools:latest'
+
+    tag "${meta.id}"
+    label 'process_low'
+    label 'process_single_cpu'
+    label 'process_very_low_memory'
+    label 'process_very_low_time'
+
+    input:
+    tuple val(meta),
+        path(vcf),              // Sniffles SVs
+        val(segments),          // "low bias risk" segments: "chrom,start,end,region,tool|call,value;..." (start/end padded)
+        val(min_support)        // smallest Sniffles SUPPORT (reads) kept: samplesheet sv_min_support, else the mean coverage
+    val(min_size)               // smallest DEL / DUP / INV / INS kept (bp); BND are always kept
+
+    output:
+    tuple val(meta),
+        path("*_low_bias_risk_segments.bed"),
+        path("*_sv.bed"),
+        emit: beds
+
+    when:
+    task.ext.when == null || task.ext.when
+
+    script:
+    def prefix = task.ext.prefix ?: "${meta.id}"
+    """
+    echo '${segments}' | tr ';,' '\\n\\t' | sort -k1,1 -k2,2n > ${prefix}_low_bias_risk_segments.bed
+    bias_sv_bed.sh ${vcf} ${min_size} ${min_support} ${prefix}_sv.bed
+    """
+}

@@ -140,7 +140,9 @@ workflow CNVANALYSIS {
             'qdnaseq'  in biasTools ? CNV_CHECK.out.qdnaseq_calls_bed.join(CNV_CHECK.out.qdnaseq_segs_bed) : channel.empty(),
             'delly'    in biasTools ? CNV_CHECK.out.delly_segs.join(CNV_CHECK.out.delly_cov)               : channel.empty(),
             'ichorcna' in biasTools ? CNV_CHECK.out.ichorcna_dir                                           : channel.empty(),
-            ch_bias_nasvar
+            ch_bias_nasvar,
+            SNP_CHECK.out.sniffles_vcf,
+            MAPPING.out.mean_cov
         )
     }
 
@@ -169,6 +171,7 @@ workflow CNVANALYSIS {
     }
     if (biasTools) {
         ch_cnv_tabs = ch_cnv_tabs.mix(BIAS_ANNOTATION.out.cnv_tab)
+        ch_sections = ch_sections.mix(BIAS_ANNOTATION.out.sv_section)   // SV section: Sniffles SVs of the "low bias risk" segments
     }
 
     def cnv_project = [id: file(params.outdir).name]
@@ -296,6 +299,7 @@ workflow CNVANALYSIS {
         'Reads_QC',
         'Mapping_QC',
         'CNV',
+        'SV',
         'chrY_Validation',
         'Karyotype',
         'Software Versions'
