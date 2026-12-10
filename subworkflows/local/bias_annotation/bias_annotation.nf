@@ -14,6 +14,7 @@ include { BIAS_SV_BED                                  } from '../../../modules/
 include { BEDTOOLS_INTERSECT as BEDTOOLS_INTERSECT_SV   } from '../../../modules/local/bedtools/main.nf'
 include { QUARTO_TABLE_COLNAMES as QUARTO_TABLE_SV     } from '../../../modules/local/quarto/main.nf'
 include { QUARTO_SECTION as QUARTO_SECTION_SV          } from '../../../modules/local/quarto/main.nf'
+include { QUARTO_TEXT as QUARTO_TEXT_SV                } from '../../../modules/local/quarto/main.nf'
 include { BEDTOOLS_INTERSECT as BEDTOOLS_INTERSECT_BIAS } from '../../../modules/local/bedtools/main.nf'
 include { QUARTO_TABLE_COLNAMES as QUARTO_TABLE_BIAS   } from '../../../modules/local/quarto/main.nf'
 include { getBiasTools                                 } from '../utils_nfcore_cnvanalysis_pipeline'
@@ -268,29 +269,49 @@ workflow BIAS_ANNOTATION {
     // One row per (segment, SV): segment columns 1-6, SV columns 7-15
     def sv_col_names = "Sample, Tool, Segment, Segment call, Segment value, SV ID, SV type, SV region, SV length (bp), Mate breakend, Support (reads), VAF, Distance to segment edge (kb)"
 
+    // Every "low bias risk" segment of a sample gets its rows: one per Sniffles SV, or a single "No Sniffles call" row
+    def no_call_row = ['No Sniffles call'] + ['-'] * 7          // SV columns of a segment without SV
+
+    // tuple(sample id, segments "chrom,start,end,region,tool|call,value")
+    ch_sv_segments = ch_in_sv_bed
+        .map { meta, vcf, lines, min_support -> tuple(meta.id, lines.tokenize(';')) }
+
     ch_sv_rows = BEDTOOLS_INTERSECT_SV.out.mapped_features
-        .map { meta, overlaps ->
-            def rows = overlaps.readLines()
+        .map { meta, overlaps -> tuple(meta.id, meta, overlaps) }
+        .join(ch_sv_segments)
+        .map { id, meta, overlaps, segments ->
+            // SVs per segment region (column 4 of the segment part)
+            def svs = overlaps.readLines()
                 .collect { line -> line.split('\t') }
                 .findAll { f -> f.size() >= 15 }
-                .collect { f ->
-                    def m       = (f[3] =~ /^(?:chr)?(.+):(\d+)-(\d+)$/)
-                    m.matches()
-                    def chr_num = m.group(1).isInteger() ? (m.group(1) as Integer) : 99
-                    def seg_s   = m.group(2) as Long
-                    def seg_e   = m.group(3) as Long
-                    def (seg_tool, seg_call) = f[4].tokenize('|')
+                .groupBy { f -> f[3] }
+
+            def rows = segments.collectMany { seg ->
+                def g       = seg.tokenize(',')
+                def region  = g[3]
+                def (seg_tool, seg_call) = g[4].tokenize('|')
+                def m       = (region =~ /^(?:chr)?(.+):(\d+)-(\d+)$/)
+                m.matches()
+                def chr_num = m.group(1).isInteger() ? (m.group(1) as Integer) : 99
+                def seg_s   = m.group(2) as Long
+                def seg_e   = m.group(3) as Long
+                def seg_cols = [id, seg_tool, region, seg_call, g[5]]
+
+                if (!svs[region]) {
+                    return [[[chr_num, seg_s, 0L], (seg_cols + no_call_row).join('\t')]]
+                }
+                svs[region].collect { f ->
                     def sv_s    = (f[7] as Long) + 1
                     def sv_e    = f[8] as Long
                     def dist_kb = [sv_s - seg_s, sv_s - seg_e, sv_e - seg_s, sv_e - seg_e].collect { d -> Math.abs(d) }.min() / 1000
-                    [[chr_num, seg_s, sv_s], [meta.id, seg_tool, f[3], seg_call, f[5], f[9], f[10], "${f[6]}:${sv_s}-${sv_e}", f[11], f[14], f[12], f[13],
-                            String.format(Locale.ROOT, '%.1f', dist_kb as Double)].join('\t')]
+                    [[chr_num, seg_s, sv_s], (seg_cols + [f[9], f[10], "${f[6]}:${sv_s}-${sv_e}", f[11], f[14], f[12], f[13],
+                        String.format(Locale.ROOT, '%.1f', dist_kb as Double)]).join('\t')]
                 }
-                .sort { a, b -> (a[0][0] <=> b[0][0]) ?: (a[0][1] <=> b[0][1]) ?: (a[0][2] <=> b[0][2]) }   // segment, then SV position
-                .collect { row -> row[1] }
-            tuple(meta.id, rows)
+            }
+            .sort { a, b -> (a[0][0] <=> b[0][0]) ?: (a[0][1] <=> b[0][1]) ?: (a[0][2] <=> b[0][2]) }   // segment, then SV position
+            .collect { row -> row[1] }
+            tuple(id, rows)
         }
-        .filter { id, rows -> rows }
 
     // One table for all samples, sorted by sample (published with a header, and in the report)
     ch_sv_table = ch_sv_rows
@@ -320,7 +341,8 @@ workflow BIAS_ANNOTATION {
         "(QDNAseq segments, padded by one QDNAseq bin on each side). Deletions, duplications, inversions and insertions of at least ${sv_min_kb} kb are listed, " +
         "as well as every breakend (BND, with its **Mate breakend**). An SV whose breakpoint lies close to a segment edge (**Distance to segment edge**) " +
         "supports the copy-number change. Sex chromosomes are not included. " +
-        "Only SVs with at least the minimum number of supporting reads are listed: the samplesheet **sv_min_support**, or by default the sample's mean coverage (Mapping_QC)."
+        "Only SVs with at least the minimum number of supporting reads are listed: the samplesheet **sv_min_support**, or by default the sample's mean coverage (Mapping_QC). " +
+        "A segment without any Sniffles call passing these filters is listed once, with **No Sniffles call**."
 
     // Thresholds actually used, listed under the description
     ch_support_text = ch_min_support
@@ -328,13 +350,33 @@ workflow BIAS_ANNOTATION {
         .map { id, min_support, source, in_section -> tuple(id, min_support, source) }
         .toSortedList { a, b -> a[0] <=> b[0] }
         .map { rows ->
-            "\n\nMinimum supporting reads: " +
-            rows.collect { id, min_support, source ->
-                "${id} = ${String.format(Locale.ROOT, '%.1f', min_support as Double)} (${source})"
-            }.join(', ') + "."
+            rows ? "\n\nMinimum supporting reads: " +
+                   rows.collect { id, min_support, source ->
+                       "${id} = ${String.format(Locale.ROOT, '%.1f', min_support as Double)} (${source})"
+                   }.join(', ') + "."
+                 : ""
         }
 
+    // No "low bias risk" segment at all (QDNAseq annotated): the SV section is still printed, with a note instead of a table
+    ch_no_segment_text = ch_sv_rows
+        .count()
+        .filter { n -> n == 0 && 'qdnaseq' in getBiasTools() }
+        .map { n ->
+            tuple([id: project],
+                "::: {.callout-note}\nNo CNV segment was flagged **low bias risk**, so there is no Sniffles call to report.\n:::\n",
+                "SV", "sv-low-bias-risk-none")
+        }
+
+    QUARTO_TEXT_SV (ch_no_segment_text)
+
+    // ... and the published SV table only has its header (replaces a table left by an earlier run)
+    ch_no_segment_text.subscribe { item ->
+        file(bias_outdir).mkdirs()
+        file("${bias_outdir}/${project}_low_bias_risk_sv.tsv").text = sv_col_names.split(/,\s*/).join('\t') + '\n'
+    }
+
     ch_in_section_sv = QUARTO_TABLE_SV.out.quarto_table
+        .mix(QUARTO_TEXT_SV.out.quarto_text)
         .combine(ch_support_text)
         .map { meta, section, dir, support_text -> tuple(meta, section, [dir], sv_description + support_text) }
 

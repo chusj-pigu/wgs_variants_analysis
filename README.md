@@ -135,7 +135,8 @@ For every segment flagged `low bias risk` (QDNAseq), the `SV` section of the rep
 - **Listed:** Sniffles SVs with FILTER `PASS`, on autosomes, with at least the minimum number of supporting reads (`SUPPORT`). That minimum is the samplesheet `sv_min_support`, or by default the sample's mean coverage. The value used for each sample is shown under the section description. If neither is available, SVs are not filtered on support, with a warning. Deletions, duplications, inversions and insertions are included if they are at least `--bias_sv_min_size` long; breakends (BND) are always included.
 - **Columns:** the segment (tool, region, call, value) and the SV (ID, type, region, length, mate breakend for BND, supporting reads, VAF).
 - **`Distance to segment edge (kb)`:** the distance from the nearest SV breakpoint to the nearest segment edge. An SV with a breakpoint close to an edge supports the copy-number change.
-- **Rows** are sorted by sample, segment, then SV position. The section is left out when no SV is found.
+- **Rows** are sorted by sample, segment, then SV position. A segment with no Sniffles call passing these filters still gets one row, with `No Sniffles call` in place of the SV columns.
+- **The section is always printed** with `--bias_annotation qdnaseq`. If no segment is flagged `low bias risk`, it shows a note instead of a table, and the published TSV has only its header.
 
 
 ### Profiles
@@ -164,7 +165,7 @@ For every segment flagged `low bias risk` (QDNAseq), the `SV` section of the rep
     └── nasvar/                 NASVAR coverage and karyotype  (--karyotype)
 ```
 
-Report sections, in order: `Reads_QC`, `Mapping_QC`, `CNV`, `SV` (with `--bias_annotation qdnaseq`, when at least one Sniffles SV is found in a `low bias risk` segment), `chrY_Validation`, `Karyotype`, `Software Versions`.
+Report sections, in order: `Reads_QC`, `Mapping_QC`, `CNV`, `SV` (with `--bias_annotation qdnaseq`), `chrY_Validation`, `Karyotype`, `Software Versions`.
 
 ## Credits
 
