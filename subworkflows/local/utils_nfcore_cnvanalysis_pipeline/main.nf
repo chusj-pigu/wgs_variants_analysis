@@ -71,12 +71,26 @@ workflow PIPELINE_INITIALISATION {
     //
     // Create channel from input file provided through params.input
     //
+    // Samplesheet rows (validated once). sv_min_support (SV report section) is put in meta by the schema; it is
+    // taken out of meta here and emitted on its own, so it never changes the task hashes or the join keys
+    // (an empty value is ignored by the task hash: -resume would then reuse tasks whose meta has no such key,
+    // and every join with the samplesheet would silently match nothing).
+    def raw_rows        = samplesheetToList(params.input, "${projectDir}/assets/schema_input.json")
+    def sheet_rows      = raw_rows.collect { row -> [ row[0].findAll { k, v -> k != 'sv_min_support' } ] + row.drop(1) }
+    def sv_support_rows = raw_rows.collect { row -> [ row[0].id, row[0].sv_min_support ] }
+
+    // tuple(sample id, sv_min_support or null): first non-empty value among the rows of a sample
+    ch_sv_min_support = Channel
+        .fromList(sv_support_rows)
+        .groupTuple()
+        .map { id, values -> tuple(id, values.find { v -> v != null && v != '' && v != [] }) }
+
     if (params.karyotype) {
         if (params.karyotype_cov_cutoff != null) {
             log.info "--karyotype_cov_cutoff ${params.karyotype_cov_cutoff} is set: it replaces the samplesheet karyotype_cov_cutoff for all samples."
         }
         Channel
-            .fromList(samplesheetToList(params.input, "${projectDir}/assets/schema_input.json"))
+            .fromList(sheet_rows)
             .map { meta, path_to_fastq, ref, karyotype_ref, karyotype_repeats, karyotype_config, karyotype_cov_cutoff ->
                 def refPath      = validateRef(meta.id, ref)
                 def fastqFiles   = validateFastqDir(meta.id, path_to_fastq)
@@ -93,7 +107,7 @@ workflow PIPELINE_INITIALISATION {
             .set { ch_samplesheet }
     } else {
         Channel
-            .fromList(samplesheetToList(params.input, "${projectDir}/assets/schema_input.json"))
+            .fromList(sheet_rows)
             .map { row ->
                 def meta          = row[0]
                 def path_to_fastq = row[1]
@@ -110,7 +124,8 @@ workflow PIPELINE_INITIALISATION {
     }
 
     emit:
-    samplesheet = ch_samplesheet
+    samplesheet    = ch_samplesheet
+    sv_min_support = ch_sv_min_support   // tuple(sample id, samplesheet sv_min_support or null)
     versions    = ch_versions
 }
 

@@ -36,7 +36,8 @@ evaluate(new File("${projectDir}/lib/Utils.groovy"))
 workflow NFCORE_CNVANALYSIS {
 
     take:
-    samplesheet // channel: samplesheet read in from --input
+    samplesheet     // channel: samplesheet read in from --input
+    sv_min_support  // channel: tuple(sample id, samplesheet sv_min_support or null)
 
     main:
 
@@ -44,7 +45,8 @@ workflow NFCORE_CNVANALYSIS {
     // WORKFLOW: Run pipeline
     //
     CNVANALYSIS (
-        samplesheet
+        samplesheet,
+        sv_min_support
     )
 }
 /*
@@ -72,7 +74,8 @@ workflow {
     // WORKFLOW: Run main workflow
     //
     NFCORE_CNVANALYSIS (
-        PIPELINE_INITIALISATION.out.samplesheet
+        PIPELINE_INITIALISATION.out.samplesheet,
+        PIPELINE_INITIALISATION.out.sv_min_support
     )
     //
     // SUBWORKFLOW: Run completion tasks

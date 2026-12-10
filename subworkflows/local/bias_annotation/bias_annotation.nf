@@ -27,6 +27,7 @@ workflow BIAS_ANNOTATION {
     nasvar          // tuple(meta, *.coverage.tsv, *.result.json, NASVAR reference json); empty without --karyotype
     sniffles        // tuple(meta, Sniffles SV vcf.gz): SVs listed for the "low bias risk" segments (SV report section)
     mean_cov        // tuple(meta, mean coverage) from MAPPING (cramino): default minimum SV support
+    sv_min_support  // tuple(sample id, samplesheet sv_min_support or null)
 
     main:
 
@@ -224,14 +225,15 @@ workflow BIAS_ANNOTATION {
         .map { id, lines -> tuple(id, lines.flatten()) }
         .filter { id, lines -> lines }
 
-    // Minimum Sniffles SUPPORT (reads) per sample: samplesheet sv_min_support (stored in meta), else the sample's
+    // Minimum Sniffles SUPPORT (reads) per sample: samplesheet sv_min_support (own channel, not in meta), else the sample's
     // mean coverage (cramino, Mapping_QC table). No filter if neither is available.
     // tuple(sample id, min support, source shown in the report)
     ch_min_support = mean_cov
-        .map { meta, cov ->
-            def sheet  = meta.sv_min_support
+        .map { meta, cov -> tuple(meta.id, meta, cov) }
+        .join(sv_min_support)
+        .map { id, meta, cov, sheet ->
             def covNum = cov?.toString()?.replaceAll(/[^\d.]/, '')
-            if (sheet != null && sheet != '' && sheet != []) {
+            if (sheet != null) {
                 return tuple(meta.id, sheet as Double, 'samplesheet')
             }
             if (covNum) {

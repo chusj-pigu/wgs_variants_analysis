@@ -32,7 +32,8 @@ include { getBiasTools           } from '../subworkflows/local/utils_nfcore_cnva
 workflow CNVANALYSIS {
 
     take:
-    ch_samplesheet // channel: samplesheet read in from --input
+    ch_samplesheet     // channel: samplesheet read in from --input
+    ch_sv_min_support  // channel: tuple(sample id, samplesheet sv_min_support or null) (SV report section)
     main:
 
     ch_versions = Channel.empty()
@@ -142,7 +143,8 @@ workflow CNVANALYSIS {
             'ichorcna' in biasTools ? CNV_CHECK.out.ichorcna_dir                                           : channel.empty(),
             ch_bias_nasvar,
             SNP_CHECK.out.sniffles_vcf,
-            MAPPING.out.mean_cov
+            MAPPING.out.mean_cov,
+            ch_sv_min_support
         )
     }
 
