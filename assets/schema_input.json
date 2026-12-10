@@ -72,7 +72,7 @@
                 ]
             },
             "sv_min_support": {
-                "errorMessage": "SV minimum support must be a number >= 1, or left empty (then the sample's mean coverage is used)",
+                "errorMessage": "SV minimum support must be a number >= 1, or left empty (then half the sample's mean coverage is used)",
                 "meta": ["sv_min_support"],
                 "anyOf": [
                     {

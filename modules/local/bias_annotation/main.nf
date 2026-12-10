@@ -121,7 +121,7 @@ process BIAS_SV_BED {
     tuple val(meta),
         path(vcf),              // Sniffles SVs
         val(segments),          // "low bias risk" segments: "chrom,start,end,region,tool|call,value;..." (start/end padded)
-        val(min_support)        // smallest Sniffles SUPPORT (reads) kept: samplesheet sv_min_support, else the mean coverage
+        val(min_support)        // smallest Sniffles SUPPORT (reads) kept: samplesheet sv_min_support, else half the mean coverage
     val(min_size)               // smallest DEL / DUP / INV / INS kept (bp); BND are always kept
 
     output:

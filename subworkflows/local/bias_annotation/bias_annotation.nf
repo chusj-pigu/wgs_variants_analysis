@@ -27,7 +27,7 @@ workflow BIAS_ANNOTATION {
     ichorcna        // tuple(meta, ichorCNA output files)
     nasvar          // tuple(meta, *.coverage.tsv, *.result.json, NASVAR reference json); empty without --karyotype
     sniffles        // tuple(meta, Sniffles SV vcf.gz): SVs listed for the "low bias risk" segments (SV report section)
-    mean_cov        // tuple(meta, mean coverage) from MAPPING (cramino): default minimum SV support
+    mean_cov        // tuple(meta, mean coverage) from MAPPING (cramino): default minimum SV support = half of it
     sv_min_support  // tuple(sample id, samplesheet sv_min_support or null)
 
     main:
@@ -226,8 +226,9 @@ workflow BIAS_ANNOTATION {
         .map { id, lines -> tuple(id, lines.flatten()) }
         .filter { id, lines -> lines }
 
-    // Minimum Sniffles SUPPORT (reads) per sample: samplesheet sv_min_support (own channel, not in meta), else the sample's
-    // mean coverage (cramino, Mapping_QC table). No filter if neither is available.
+    // Minimum Sniffles SUPPORT (reads) per sample: samplesheet sv_min_support (own channel, not in meta), else half the
+    // sample's mean coverage (cramino, Mapping_QC table): a heterozygous SV is expected on about half of the reads.
+    // No filter if neither is available.
     // tuple(sample id, min support, source shown in the report)
     ch_min_support = mean_cov
         .map { meta, cov -> tuple(meta.id, meta, cov) }
@@ -238,7 +239,7 @@ workflow BIAS_ANNOTATION {
                 return tuple(meta.id, sheet as Double, 'samplesheet')
             }
             if (covNum) {
-                return tuple(meta.id, covNum as Double, 'mean coverage')
+                return tuple(meta.id, (covNum as Double) / 2, 'half the mean coverage')
             }
             log.warn "SV section: no sv_min_support and no mean coverage for ${meta.id}, its SVs are not filtered on support"
             tuple(meta.id, 0d, 'none')
@@ -341,7 +342,7 @@ workflow BIAS_ANNOTATION {
         "(QDNAseq segments, padded by one QDNAseq bin on each side). Deletions, duplications, inversions and insertions of at least ${sv_min_kb} kb are listed, " +
         "as well as every breakend (BND, with its **Mate breakend**). An SV whose breakpoint lies close to a segment edge (**Distance to segment edge**) " +
         "supports the copy-number change. Sex chromosomes are not included. " +
-        "Only SVs with at least the minimum number of supporting reads are listed: the samplesheet **sv_min_support**, or by default the sample's mean coverage (Mapping_QC). " +
+        "Only SVs with at least the minimum number of supporting reads are listed: the samplesheet **sv_min_support**, or by default half the sample's mean coverage (Mapping_QC). " +
         "A segment without any Sniffles call passing these filters is listed once, with **No Sniffles call**."
 
     // Thresholds actually used, listed under the description
