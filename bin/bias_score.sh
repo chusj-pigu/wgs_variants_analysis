@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
 # Score each CNV call of one tool for technical bias (--bias_annotation). Calls are annotated, never removed.
 #
-# Usage: bias_score.sh <sample> <tool> <tool.bed> <overlaps.tsv> <min call size (bp)> <out.tsv> <mask.bed>
+# Usage: bias_score.sh <sample> <tool> <tool.bed> <overlaps.tsv> <min call size (bp)> <out.tsv> <reference.fai> <near-end distance (bp)>
 #
 #   tool.bed     : from bias_tool_bed.sh (chrom start end kind id value call; kind C = call, B = bin)
 #   overlaps.tsv : bedtools intersect -a <mask> -b <tool.bed> -wa -wb
 #                  (mask chrom start end category, then the tool.bed line)
-#   mask.bed     : from bias_mask.sh (only read to know whether it has telomere regions)
+#   reference.fai: chromosome lengths, for the distance of each call to the nearest chromosome end
 #
 # Output (no header, one line per call >= min size):
 #   sample, tool, region (1-based), size (Mb), call, tool value,
-#   % segmental duplication, % centromere/satellite, % N gap, telomere overlap (bp; NA if the mask has
-#   no telomere region), % unique,
+#   % segmental duplication, % centromere/satellite, % N gap,
+#   near end ("yes (<distance> Mb)" when the call starts or ends closer than the near-end distance to a chromosome end, else "no"),
+#   % unique,
 #   unique bins / bins, mean bin signal (all bins), mean bin signal (unique bins), flag
 #
-# Unique = not covered by any of the mask categories (telomeres included). A bin is "unique" when >= 80% of it is unique.
+# Unique = not covered by any of the mask categories. A bin is "unique" when >= 80% of it is unique.
 # Flag:
 #   with bins (Delly, ichorCNA, NASVAR): compares the mean bin signal in the unique bins of the call
 #   with the mean over all its bins (deviation from the neutral level: CN 2, or log2 ratio 0 for ichorCNA)
@@ -30,17 +31,17 @@ toolbed="$3"
 overlaps="$4"
 min_size="$5"
 out="$6"
-mask="$7"
-
-has_telo=0
-awk -F'\t' '$4 == "telomere" { found = 1; exit } END { exit !found }' "$mask" && has_telo=1
+fai="$7"
+near_end="$8"
 
 base=2
 [ "$tool" = "ichorcna" ] && base=0
 
-awk -F'\t' -v OFS='\t' -v sample="$sample" -v tool="$tool" -v minsize="$min_size" -v base="$base" -v has_telo="$has_telo" '
+awk -F'\t' -v OFS='\t' -v sample="$sample" -v tool="$tool" -v minsize="$min_size" -v base="$base" -v near_end="$near_end" '
+    # Chromosome lengths (reference .fai), with and without "chr"
+    FILENAME == ARGV[1] { clen[$1] = $2; c = $1; if (c !~ /^chr/) clen["chr" c] = $2; next }
     # Overlaps: masked bp per (call or bin, category). Categories are merged, so sums do not double count.
-    FNR == NR {
+    FILENAME == ARGV[2] {
         s = ($2 > $6) ? $2 : $6
         e = ($3 < $7) ? $3 : $7
         if (e > s) ov[$9, $4] += e - s
@@ -75,6 +76,13 @@ awk -F'\t' -v OFS='\t' -v sample="$sample" -v tool="$tool" -v minsize="$min_size
                 if (1 - ov[bid[c, k], "any"] / blen >= 0.8) { nuni++; suni += bv[c, k] }
             }
 
+            # Distance to the nearest chromosome end
+            if (c in clen) {
+                dend = cs[i]; if (clen[c] - ce[i] < dend) dend = clen[c] - ce[i]
+                if (dend < 0) dend = 0
+                near_txt = (dend < near_end) ? sprintf("yes (%.1f Mb)", dend / 1e6) : "no"
+            } else near_txt = "NA"
+
             uniq = 1 - ov[cid[i], "any"] / len
             if (uniq < 0) uniq = 0
             mall = (nall ? sall / nall : "")
@@ -94,9 +102,9 @@ awk -F'\t' -v OFS='\t' -v sample="$sample" -v tool="$tool" -v minsize="$min_size
             }
 
             print sample, tool, c ":" cs[i] + 1 "-" ce[i], sprintf("%.2f", len / 1e6), cl[i], cv[i],
-                pct(ov[cid[i], "segdup"] / len), pct(ov[cid[i], "cen_sat"] / len), pct(ov[cid[i], "gap"] / len), (has_telo ? ov[cid[i], "telomere"] + 0 : "NA"), pct(uniq),
+                pct(ov[cid[i], "segdup"] / len), pct(ov[cid[i], "cen_sat"] / len), pct(ov[cid[i], "gap"] / len), near_txt, pct(uniq),
                 bins, mall_s, muni_s, flag
         }
     }
-' "$overlaps" "$toolbed" \
+' "$fai" "$overlaps" "$toolbed" \
     | sort -t$'\t' -k3,3V > "$out"

@@ -17,7 +17,7 @@ All results are gathered into a single HTML report built with **Quarto**.
 | Step | Tools | Report section |
 | --- | --- | --- |
 | 1. Read QC | `cat` (merge FastQ files per sample), SeqKit stats | `Reads_QC` |
-| 2. Mapping | minimap2 (`-ax lr:hq`), samtools sort/index, cramino | `Mapping_QC` |
+| 2. Mapping | minimap2 (`-ax lr:hq`), samtools sort/index, cramino; library GC bias (bedtools) | `Mapping_QC`, with sample-quality warnings |
 | 3. CNV calling | QDNAseq; Delly `cnv`, then bcftools query and figeno pan-genome plot; HMMcopy `readCounter`, then ichorCNA (hg38/hg19 only) | `CNV` (QDNAseq, Delly and ichorCNA tabs) |
 | 4. SV calling | Sniffles | `SV` *(with `--bias_annotation qdnaseq`)*: SVs of the `low bias risk` CNV segments |
 | 5. chrY validation *(with `--karyotype`)* | samtools split on the MSY locus, mosdepth | `chrY_Validation` |
@@ -97,10 +97,22 @@ Nextflow ≥ 24.04.2 is required.
 | `--ichorcna_min_mapq` | `20` | Minimum mapping quality of reads counted for ichorCNA. |
 | `--bias_annotation` | not set | Comma-separated CNV tools whose calls are annotated: `qdnaseq`, `delly`, `ichorcna`, `nasvar` (e.g. `--bias_annotation qdnaseq,nasvar`). Only those tools are annotated and shown in the `Bias annotation` tab. Not set: no annotation. See [Bias annotation](#bias-annotation). |
 | `--bias_min_size` | `1000000` | Calls shorter than this, **in bp**, are not annotated. |
+| `--bias_near_end` | `5000000` | Calls starting or ending closer than this, **in bp**, to a chromosome end are marked in the `Near end` column. |
 | `--bias_sv_min_size` | `10000` | `SV` section: smallest Sniffles deletion, duplication, inversion or insertion, **in bp**, listed for the `low bias risk` segments. Breakends (BND) are always listed. |
+| `--qc_min_read_n50` | `10000` | `Mapping_QC` warning when the read N50 (cramino) is below this, **in bp**. |
+| `--qc_max_gc_bias` | `0.10` | `Mapping_QC` warning when the 10% most GC-rich or GC-poor 1 Mb autosome windows are off the median depth by more than this fraction. |
 | `--mapping_small` | `true` | Request a shorter time allocation for mapping (small datasets). |
 | `--msy_locus` | `assets/msy_locus.bed` | MSY region used for chrY validation. |
 | `--report_template` | `assets/templates/report_template.qmd` | Quarto template for the report. |
+
+### Sample-quality warnings
+
+The `Mapping_QC` section shows a warning box listing the samples that have:
+
+- **short reads**: read N50 (cramino) below `--qc_min_read_n50` (default 10 kb);
+- **GC bias**: depth of the 10% most GC-rich or the 10% most GC-poor 1 Mb autosome windows more than `--qc_max_gc_bias` (default 10%) away from the median depth. GC content is taken from the reference (`bedtools nuc`) and depth is counted from reads with MAPQ ≥ 20 (`bedtools multicov`). The values for every sample are in `reports/gc_bias/<sample>_gc_bias.tsv` (1.0 = no bias).
+
+Short or GC-biased libraries give uneven depth. Their CNV calls near chromosome ends and on GC-rich chromosomes (16, 17, 19, 20, 22) are more likely to be technical. No box is shown when no sample is flagged.
 
 ### Bias annotation
 
@@ -111,11 +123,12 @@ With `--bias_annotation <tools>`, each CNV call of the listed tools is scored fo
 | `Seg. dup. %` | segmental duplications: 4-column lines whose name is the duplicated location, e.g. `chrX:156020216` |
 | `Cen./sat. %` | centromere models (`GJ…` names) and satellite repeats (`ALR/Alpha`, `HSAT…`, `BSR…`, …) |
 | `N gap %` | `N_gap` lines |
-| `Telomere (bp)` | lines whose name contains `telo`, or telomeric repeat tracts (`(TTAGGG)n`, its rotations and reverse complement). Given as overlap **in bp**, since telomeres are a few kb at most. `NA` when the BED has no such line. Most `(TTAGGG)n` tracts in a RepeatMasker BED are short interstitial copies, so a non-zero value does not mean the call reaches a chromosome end. |
 
 Examples: `--bias_annotation qdnaseq` annotates QDNAseq calls only; `--bias_annotation qdnaseq,nasvar` annotates both (NASVAR needs `--karyotype`). Unknown tool names stop the run. `--bias-annotation` is accepted too.
 
-Interspersed repeats (Alu, L1…) and short tandem repeats are ignored. They cover about half of every bin, so they cannot tell bins apart. `Unique %` is the share of the call outside all of these regions, telomeres included. A bin is **unique** when at least 80% of it is unique.
+Interspersed repeats (Alu, L1…) and short tandem repeats are ignored. They cover about half of every bin, so they cannot tell bins apart. `Unique %` is the share of the call outside all of these regions.
+
+`Near end (< 5 Mb)` is `yes`, with the distance in Mb, when the call starts or ends closer than `--bias_near_end` (default 5 Mb) to a chromosome end (lengths from the reference `.fai`), and `no` otherwise. These regions are mostly unique sequence, so they score as `low bias risk`, but depth there is often uneven (GC-rich, hard-to-map sequence near the ends), especially in short or GC-biased libraries. Check these calls against the sample-quality warnings in `Mapping_QC`. A bin is **unique** when at least 80% of it is unique.
 
 For tools that report a value per bin (Delly copy number, ichorCNA log2 ratio, NASVAR copy number relative to the autosome median), the pipeline compares the mean value of the call's unique bins with the mean of all its bins. The `Flag` column gives the result:
 
@@ -153,7 +166,7 @@ For every segment flagged `low bias risk` (QDNAseq), the `SV` section of the rep
 <outdir>/
 ├── reads/                      merged FastQ files
 ├── alignments/                 sorted and indexed BAM files
-├── reports/                    final HTML report, plus seqkit/ and cramino/ stats
+├── reports/                    final HTML report, plus seqkit/ and cramino/ stats, and gc_bias/ (GC bias per sample)
 └── variants/
     ├── qdnaseq/                QDNAseq calls and plots
     ├── delly/                  Delly BCF, coverage, stats and CNV segments

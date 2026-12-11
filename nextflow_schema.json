@@ -64,6 +64,24 @@
                 }
             }
         },  
+        "qc_warning_options": {
+            "title": "Sample-quality warning options",
+            "type": "object",
+            "properties": {
+                "qc_min_read_n50": {
+                    "type": "integer",
+                    "default": 10000,
+                    "minimum": 0,
+                    "description": "A sample-quality warning is shown in Mapping_QC when the read N50 (cramino) is below this value (bp)."
+                },
+                "qc_max_gc_bias": {
+                    "type": "number",
+                    "default": 0.1,
+                    "minimum": 0,
+                    "description": "A sample-quality warning is shown in Mapping_QC when the 10% most GC-rich or GC-poor 1 Mb autosome windows are off the median depth by more than this fraction."
+                }
+            }
+        },
         "bias_annotation_options": {
             "title": "Bias annotation options",
             "type": "object",
@@ -78,6 +96,12 @@
                     "default": 10000,
                     "minimum": 1,
                     "description": "SV report section: smallest Sniffles deletion, duplication, inversion or insertion (bp) listed for the CNV segments flagged low bias risk. Breakends (BND) are always listed."
+                },
+                "bias_near_end": {
+                    "type": "integer",
+                    "default": 5000000,
+                    "minimum": 0,
+                    "description": "Bias annotation: calls that start or end closer than this distance (bp) to a chromosome end are marked in the Near end column."
                 },
                 "bias_min_size": {
                     "type": "integer",
@@ -290,6 +314,9 @@
         },
         {
             "$ref": "#/$defs/bias_annotation_options"
+        },
+        {
+            "$ref": "#/$defs/qc_warning_options"
         }
     ]
 }

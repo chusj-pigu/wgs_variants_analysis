@@ -10,8 +10,6 @@
 #   segdup  : 4-column lines whose name is the duplication partner (e.g. chrX:156020216)
 #   cen_sat : centromere models (GJ2118xx accessions) and satellite repeats (ALR/Alpha, HSAT, BSR...)
 #   gap     : N_gap
-#   telomere: lines labelled as telomere (name containing "telo") or telomeric repeat tracts
-#             ((TTAGGG)n, its rotations and reverse complement). Optional: absent if the BED has none
 #   any     : union of the categories above
 # Output: chrom, start, end, category. Overlaps are merged within each category, so the
 # overlap with a category can be summed without counting a base twice.
@@ -33,7 +31,6 @@ $reader "$in" | awk -F'\t' 'BEGIN { OFS = "\t" }
         if (NF == 4 && n ~ /^chr[^:]+:[0-9]+$/)                       cat = "segdup"
         else if (NF == 4 && n ~ /^GJ[0-9]+/)                          cat = "cen_sat"
         else if (n == "N_gap")                                       cat = "gap"
-        else if (tolower(n) ~ /telo/ || n ~ /^\((TTAGGG|TAGGGT|AGGGTT|GGGTTA|GGTTAG|GTTAGG|CCCTAA|CCTAAC|CTAACC|TAACCC|AACCCT|ACCCTA)\)n$/) cat = "telomere"
         else if (n ~ /^(ALR|BSR|HSAT|SST1|CER|GSAT|TAR1|ACRO|SATR|D20S16|LSAU|MSR1|REP522|SUBTEL_sat)/) cat = "cen_sat"
         else next
         print c, $2, $3, cat
@@ -41,7 +38,7 @@ $reader "$in" | awk -F'\t' 'BEGIN { OFS = "\t" }
     }' > categories.tmp
 
 : > "$out"
-for cat in segdup cen_sat gap telomere any; do
+for cat in segdup cen_sat gap any; do
     awk -v c="$cat" '$4 == c' categories.tmp \
         | sort -k1,1 -k2,2n \
         | bedtools merge -i - \

@@ -7,6 +7,8 @@ include { SAMTOOLS_INDEX         } from '../../../modules/local/samtools/main.nf
 include { CRAMINO_STATS          } from '../../../modules/local/cramino/main.nf'          // Coverage stats
 include { QUARTO_TABLE_COLNAMES as QUARTO_TABLE1           } from '../../../modules/local/quarto/main.nf'
 include { QUARTO_SECTION         } from '../../../modules/local/quarto/main.nf'
+include { QUARTO_TEXT as QUARTO_TEXT_QC_WARNING } from '../../../modules/local/quarto/main.nf'   // sample-quality warnings (Mapping_QC)
+include { QC_GC_BIAS             } from '../../../modules/local/qc_gc_bias/main.nf'      // library GC bias
 
 // Define the main workflow
 workflow MAPPING {
@@ -92,7 +94,65 @@ workflow MAPPING {
         ch_quarto_table
         )
 
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    SAMPLE-QUALITY WARNINGS (short reads, GC bias), shown under the mapping table
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+    // GC bias: depth of the 10% most GC-rich / GC-poor 1 Mb autosome windows relative to the median depth
+    ch_in_gc_bias = SAMTOOLS_INDEX.out.bamfile_index
+        .join(ch_samplesheet)
+        .map { meta, bam, bai, fastqfiles, ref ->
+            tuple(meta, bam, bai, file(ref), file("${ref}.fai", checkIfExists: true))
+        }
+
+    QC_GC_BIAS (ch_in_gc_bias, 1000000)
+
+    // Warnings per sample: cramino N50 below --qc_min_read_n50, GC-rich or GC-poor depth off by more than --qc_max_gc_bias
+    ch_qc_warnings = ch_cramino_parsed
+        .join(QC_GC_BIAS.out.gc_bias)
+        .map { meta, stats, gc_file ->
+            def warnings = []
+
+            def n50 = stats['N50']?.toString()?.replaceAll(/[^\d.]/, '')
+            if (n50 && (n50 as Double) < params.qc_min_read_n50) {
+                warnings << String.format(Locale.ROOT, "short reads: N50 %,d bp (< %,d bp)", (n50 as Double) as Long, params.qc_min_read_n50 as Long)
+            }
+
+            def gc = gc_file.readLines()
+            if (gc.size() > 1) {
+                def f    = gc[1].split('\t')
+                def rich = f[2] == 'NA' ? null : (f[2] as Double)
+                def poor = f[3] == 'NA' ? null : (f[3] as Double)
+                def max  = params.qc_max_gc_bias as Double
+                if ((rich != null && Math.abs(rich - 1) > max) || (poor != null && Math.abs(poor - 1) > max)) {
+                    warnings << String.format(Locale.ROOT,
+                        "GC bias: the 10%% most GC-rich windows are at %.2fx and the 10%% most GC-poor at %.2fx the median depth (limit 1 ± %.2f)",
+                        rich, poor, max)
+                }
+            }
+            tuple(meta.id, warnings)
+        }
+        .filter { id, warnings -> warnings }
+
+    // One callout for the project, samples sorted by ID (nothing when no sample has a warning)
+    ch_qc_warning_text = ch_qc_warnings
+        .toSortedList { a, b -> a[0] <=> b[0] }
+        .filter { samples -> samples }
+        .map { samples ->
+            def text = "::: {.callout-warning title=\"Sample quality warnings\"}\n" +
+                samples.collect { id, warnings -> "- **${id}**: " + warnings.join('; ') }.join('\n') +
+                "\n\nShort or GC-biased libraries give uneven depth: their CNV calls near chromosome ends (see **Near end** in the Bias annotation tab) " +
+                "and on GC-rich chromosomes (16, 17, 19, 20, 22) may be technical.\n:::\n"
+            tuple([id: file(params.outdir).name], text, "Mapping_QC", "qc-warnings")
+        }
+
+    QUARTO_TEXT_QC_WARNING (ch_qc_warning_text)
+
+    // Mapping table first, then the warnings (folders sorted by name: ...mapping-qc... < ...qc-warnings...)
     ch_section_inputs = QUARTO_TABLE1.out.quarto_table
+        .mix(QUARTO_TEXT_QC_WARNING.out.quarto_text)
 
 
 /*
@@ -106,7 +166,7 @@ workflow MAPPING {
     ch_section_inputs = ch_section_inputs
         .groupTuple()
         .map { id, section, filePaths ->
-            [id, section[0], filePaths]
+            [id, section[0], filePaths.sort { f -> f.name }]
         }.combine(ch_section_description)
 
     QUARTO_SECTION(
@@ -127,6 +187,7 @@ workflow MAPPING {
         .mix(SAMTOOLS_SORT.out.versions)
         .mix(SAMTOOLS_INDEX.out.versions)
         .mix(CRAMINO_STATS.out.versions)
+        .mix(QC_GC_BIAS.out.versions)
         .mix(QUARTO_TABLE1.out.versions)
         .mix(QUARTO_SECTION.out.versions)
 

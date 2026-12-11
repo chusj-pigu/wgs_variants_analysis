@@ -2,7 +2,7 @@
 //
 // Each call of the selected tools (QDNAseq, Delly, ichorCNA, NASVAR; channels of the others are empty) is annotated (never removed) with the share of it lying in
 // regions where read depth is unreliable, taken from the samplesheet karyotype_repeats BED: segmental
-// duplications, centromeres / satellites, N gaps and telomeres (when the BED has any). Autosomes only. When the tool gives per-bin values, the call's
+// duplications, centromeres / satellites and N gaps; calls near a chromosome end (--bias_near_end) are marked. Autosomes only. When the tool gives per-bin values, the call's
 // signal is also checked in its "unique" bins (>= 80% outside those regions): a call carried only by
 // masked bins is flagged bias-prone. See bin/bias_score.sh for the exact rules.
 
@@ -29,6 +29,7 @@ workflow BIAS_ANNOTATION {
     sniffles        // tuple(meta, Sniffles SV vcf.gz): SVs listed for the "low bias risk" segments (SV report section)
     mean_cov        // tuple(meta, mean coverage) from MAPPING (cramino): default minimum SV support = half of it
     sv_min_support  // tuple(sample id, samplesheet sv_min_support or null)
+    ref_fai         // tuple(sample id, reference .fai): chromosome lengths for the near-end column
 
     main:
 
@@ -138,10 +139,10 @@ workflow BIAS_ANNOTATION {
         .map { meta, tool, bed -> tuple(meta + [bias_tool: tool], meta, tool, bed) }
         .join(BEDTOOLS_INTERSECT_BIAS.out.mapped_features)
         .map { key, meta, tool, bed, overlaps -> tuple(meta.id, meta, tool, bed, overlaps) }
-        .combine(ch_sample_mask, by: 0)
-        .map { id, meta, tool, bed, overlaps, mask -> tuple(meta, tool, bed, overlaps, mask) }
+        .combine(ref_fai, by: 0)                                // one .fai per sample, several tools per sample
+        .map { id, meta, tool, bed, overlaps, fai -> tuple(meta, tool, bed, overlaps, fai) }
 
-    BIAS_SCORE (ch_in_score, params.bias_min_size)
+    BIAS_SCORE (ch_in_score, params.bias_min_size, params.bias_near_end)
 
     /*
     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -152,8 +153,9 @@ workflow BIAS_ANNOTATION {
     def project   = file(params.outdir).name
     def tool_names = [qdnaseq: 'QDNAseq', delly: 'Delly', ichorcna: 'ichorCNA', nasvar: 'NASVAR']
     def selected  = getBiasTools().collect { t -> tool_names[t] }.join(', ')
+    def near_mb   = new BigDecimal(params.bias_near_end.toString()).divide(1000000G).stripTrailingZeros().toPlainString()   // e.g. 5
     def min_mb    = new BigDecimal(params.bias_min_size.toString()).divide(1000000G).stripTrailingZeros().toPlainString()   // e.g. 1, 0.5
-    def col_names = "Sample, Tool, Region, Size (Mb), Call, Tool value, Seg. dup. %, Cen./sat. %, N gap %, Telomere (bp), Unique %, Unique bins, Mean bin signal (all), Mean bin signal (unique), Flag"
+    def col_names = "Sample, Tool, Region, Size (Mb), Call, Tool value, Seg. dup. %, Cen./sat. %, N gap %, Near end (< ${near_mb} Mb), Unique %, Unique bins, Mean bin signal (all), Mean bin signal (unique), Flag"
 
     ch_tables = BIAS_SCORE.out.table.map { meta, tool, table -> table }
 
@@ -186,7 +188,7 @@ workflow BIAS_ANNOTATION {
         .map { meta, section, dir ->
             tuple(5, "Bias annotation",
                 "Each CNV call of at least ${min_mb} Mb from the selected tools (${selected}) is annotated with the share of it lying in regions where read depth is unreliable " +
-                "(karyotype_repeats BED of the samplesheet): segmental duplications (**Seg. dup.**), centromeres and satellites (**Cen./sat.**), N gaps and telomeric repeats (**Telomere**, overlap in bp; NA when the BED has no telomere region). " +
+                "(karyotype_repeats BED of the samplesheet): segmental duplications (**Seg. dup.**), centromeres and satellites (**Cen./sat.**) and N gaps. **Near end** is *yes* (with the distance) when the call starts or ends less than ${near_mb} Mb from a chromosome end: depth there is often biased (GC-rich, hard-to-map sequence) even though it is unique sequence, so check these calls with the sample-quality warnings of Mapping_QC. " +
                 "**Unique %** is the share outside all of them. Sex chromosomes (X, Y) are not annotated. Calls are annotated, not removed.\n\n" +
                 "When the tool gives per-bin values (Delly and NASVAR: copy number, neutral = 2; ichorCNA: log2 ratio, neutral = 0), the mean bin signal over the call " +
                 "is compared with the mean over its **unique bins** (bins at least 80% unique; QDNAseq only exports segmented values, so it has no bin columns).\n\n" +
