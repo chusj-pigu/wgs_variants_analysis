@@ -107,7 +107,7 @@ workflow MAPPING {
             tuple(meta, bam, bai, file(ref), file("${ref}.fai", checkIfExists: true))
         }
 
-    QC_GC_BIAS (ch_in_gc_bias, 1000000)
+    QC_GC_BIAS (ch_in_gc_bias, params.qdnaseq_binsize*1000)  // window size in bp (default 1 Mb)
 
     // Warnings per sample: cramino N50 below --qc_min_read_n50, GC-rich or GC-poor depth off by more than --qc_max_gc_bias
     ch_qc_warnings = ch_cramino_parsed
