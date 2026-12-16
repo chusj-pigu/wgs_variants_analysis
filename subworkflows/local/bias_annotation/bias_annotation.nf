@@ -30,6 +30,7 @@ workflow BIAS_ANNOTATION {
     mean_cov        // tuple(meta, mean coverage) from MAPPING (cramino): default minimum SV support = half of it
     sv_min_support  // tuple(sample id, samplesheet sv_min_support or null)
     ref_fai         // tuple(sample id, reference .fai): chromosome lengths for the near-end column
+    qc_warnings     // tuple(sample id, Mapping_QC warnings ['short reads', 'GC bias'] or []): near-end QDNAseq calls -> possible bias
 
     main:
 
@@ -140,7 +141,8 @@ workflow BIAS_ANNOTATION {
         .join(BEDTOOLS_INTERSECT_BIAS.out.mapped_features)
         .map { key, meta, tool, bed, overlaps -> tuple(meta.id, meta, tool, bed, overlaps) }
         .combine(ref_fai, by: 0)                                // one .fai per sample, several tools per sample
-        .map { id, meta, tool, bed, overlaps, fai -> tuple(meta, tool, bed, overlaps, fai) }
+        .combine(qc_warnings, by: 0)
+        .map { id, meta, tool, bed, overlaps, fai, warnings -> tuple(meta, tool, bed, overlaps, fai, warnings ? warnings.join(',') : 'none') }
 
     BIAS_SCORE (ch_in_score, params.bias_min_size, params.bias_near_end)
 
@@ -195,7 +197,9 @@ workflow BIAS_ANNOTATION {
                 "- **supported**: the unique bins keep at least half of the call's deviation from neutral\n" +
                 "- **bias-prone**: the deviation is carried by the masked bins only (or is not seen in the bins); check the call with another tool or the BAM\n" +
                 "- **not assessable**: the call has no unique bin\n" +
-                "- **low bias risk** (QDNAseq): at least 50% of the call is unique",
+                "- **low bias risk** (QDNAseq): at least 50% of the call is unique\n" +
+                "- **possible bias** (QDNAseq): would be low bias risk, but the call is near a chromosome end in a sample with a short-reads or GC-bias warning (Mapping_QC), " +
+                "where depth is the least reliable; its Sniffles SVs are still listed in the SV section",
                 [dir])
         }
 
@@ -205,20 +209,21 @@ workflow BIAS_ANNOTATION {
     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     */
 
-    // "low bias risk" is only given to QDNAseq segments. Each segment is padded by one QDNAseq bin on both sides,
+    // "low bias risk" and "possible bias" are only given to QDNAseq segments; both are searched for SVs. Each segment is padded by one QDNAseq bin on both sides,
     // so SVs at its breakpoints are kept even when the segment edge is off by a bin.
-    // Segments as one line per segment: "chrom,start,end,region,tool|call,value" (0-based padded start, padded end)
+    // Segments as one line per segment: "chrom,start,end,region,tool|call|flag,value" (0-based padded start, padded end;
+    // flag = low bias risk or possible bias, without its reasons, which hold "," and ";")
     def sv_pad = (params.qdnaseq_binsize as Long) * 1000       // qdnaseq_binsize is in kb
 
     ch_low_risk = BIAS_SCORE.out.table
         .map { meta, tool, table ->
             def lines = table.readLines()
                 .collect { line -> line.split('\t') }
-                .findAll { f -> f.size() >= 15 && f[-1] == 'low bias risk' }
+                .findAll { f -> f.size() >= 15 && (f[-1] == 'low bias risk' || f[-1].startsWith('possible bias')) }
                 .collect { f ->
                     def m = (f[2] =~ /^(.+):(\d+)-(\d+)$/)
                     m.matches()
-                        ? [m.group(1), Math.max(0L, (m.group(2) as Long) - 1 - sv_pad), (m.group(3) as Long) + sv_pad, f[2], "${f[1]}|${f[4]}", f[5]].join(',')
+                        ? [m.group(1), Math.max(0L, (m.group(2) as Long) - 1 - sv_pad), (m.group(3) as Long) + sv_pad, f[2], "${f[1]}|${f[4]}|${f[-1].startsWith('possible bias') ? 'possible bias' : 'low bias risk'}", f[5]].join(',')
                         : null
                 }
                 .findAll { line -> line }
@@ -269,13 +274,13 @@ workflow BIAS_ANNOTATION {
         'tsv'
     )
 
-    // One row per (segment, SV): segment columns 1-6, SV columns 7-15
-    def sv_col_names = "Sample, Tool, Segment, Segment call, Segment value, SV ID, SV type, SV region, SV length (bp), Mate breakend, Support (reads), VAF, Distance to segment edge (kb)"
+    // One row per (segment, SV): segment columns 1-6, SV columns 7-15 of the intersect output
+    def sv_col_names = "Sample, Tool, Segment, Segment flag, Segment call, Segment value, SV ID, SV type, SV region, SV length (bp), Mate breakend, Support (reads), VAF, Distance to segment edge (kb)"
 
-    // Every "low bias risk" segment of a sample gets its rows: one per Sniffles SV, or a single "No Sniffles call" row
+    // Every "low bias risk" / "possible bias" segment of a sample gets its rows: one per Sniffles SV, or a single "No Sniffles call" row
     def no_call_row = ['No Sniffles call'] + ['-'] * 7          // SV columns of a segment without SV
 
-    // tuple(sample id, segments "chrom,start,end,region,tool|call,value")
+    // tuple(sample id, segments "chrom,start,end,region,tool|call|flag,value")
     ch_sv_segments = ch_in_sv_bed
         .map { meta, vcf, lines, min_support -> tuple(meta.id, lines.tokenize(';')) }
 
@@ -292,13 +297,13 @@ workflow BIAS_ANNOTATION {
             def rows = segments.collectMany { seg ->
                 def g       = seg.tokenize(',')
                 def region  = g[3]
-                def (seg_tool, seg_call) = g[4].tokenize('|')
+                def (seg_tool, seg_call, seg_flag) = g[4].tokenize('|')
                 def m       = (region =~ /^(?:chr)?(.+):(\d+)-(\d+)$/)
                 m.matches()
                 def chr_num = m.group(1).isInteger() ? (m.group(1) as Integer) : 99
                 def seg_s   = m.group(2) as Long
                 def seg_e   = m.group(3) as Long
-                def seg_cols = [id, seg_tool, region, seg_call, g[5]]
+                def seg_cols = [id, seg_tool, region, seg_flag, seg_call, g[5]]
 
                 if (!svs[region]) {
                     return [[[chr_num, seg_s, 0L], (seg_cols + no_call_row).join('\t')]]
@@ -334,13 +339,13 @@ workflow BIAS_ANNOTATION {
     ch_in_quarto_sv = ch_sv_table
         .collectFile(name: "${project}_low_bias_risk_sv_report.tsv")
         .map { table ->
-            def caption = "Sniffles SVs of the low bias risk CNV segments for ${project}"
+            def caption = "Sniffles SVs of the low bias risk and possible bias CNV segments for ${project}"
             tuple([id: project], table, caption, sv_col_names, "SV", "sv-low-bias-risk")
         }
 
     QUARTO_TABLE_SV (ch_in_quarto_sv)
 
-    def sv_description = "Sniffles structural variants (FILTER PASS) found in the CNV segments flagged **low bias risk** in the Bias annotation tab of the CNV section " +
+    def sv_description = "Sniffles structural variants (FILTER PASS) found in the CNV segments flagged **low bias risk** or **possible bias** (**Segment flag**) in the Bias annotation tab of the CNV section " +
         "(QDNAseq segments, padded by one QDNAseq bin on each side). Deletions, duplications, inversions and insertions of at least ${sv_min_kb} kb are listed, " +
         "as well as every breakend (BND, with its **Mate breakend**). An SV whose breakpoint lies close to a segment edge (**Distance to segment edge**) " +
         "supports the copy-number change. Sex chromosomes are not included. " +
@@ -366,7 +371,7 @@ workflow BIAS_ANNOTATION {
         .filter { n -> n == 0 && 'qdnaseq' in getBiasTools() }
         .map { n ->
             tuple([id: project],
-                "::: {.callout-note}\nNo CNV segment was flagged **low bias risk**, so there is no Sniffles call to report.\n:::\n",
+                "::: {.callout-note}\nNo CNV segment was flagged **low bias risk** or **possible bias**, so there is no Sniffles call to report.\n:::\n",
                 "SV", "sv-low-bias-risk-none")
         }
 

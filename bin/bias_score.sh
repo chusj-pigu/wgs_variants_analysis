@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Score each CNV call of one tool for technical bias (--bias_annotation). Calls are annotated, never removed.
 #
-# Usage: bias_score.sh <sample> <tool> <tool.bed> <overlaps.tsv> <min call size (bp)> <out.tsv> <reference.fai> <near-end distance (bp)>
+# Usage: bias_score.sh <sample> <tool> <tool.bed> <overlaps.tsv> <min call size (bp)> <out.tsv> <reference.fai> <near-end distance (bp)> [sample QC warnings]
 #
 #   tool.bed     : from bias_tool_bed.sh (chrom start end kind id value call; kind C = call, B = bin)
 #   overlaps.tsv : bedtools intersect -a <mask> -b <tool.bed> -wa -wb
 #                  (mask chrom start end category, then the tool.bed line)
 #   reference.fai: chromosome lengths, for the distance of each call to the nearest chromosome end
+#   sample QC warnings: Mapping_QC warnings of the sample, comma-separated ("short reads,GC bias"); empty or "none" without warning
 #
 # Output (no header, one line per call >= min size):
 #   sample, tool, region (1-based), size (Mb), call, tool value,
@@ -23,6 +24,8 @@
 #     bias-prone     : the deviation is not kept in the unique bins (or not seen in the bins at all)
 #     not assessable : the call has no unique bin
 #   without bins (QDNAseq): low bias risk if >= 50% of the call is unique, bias-prone otherwise
+#     possible bias (near end; <warnings>): a low bias risk call near a chromosome end in a sample with a Mapping_QC
+#     warning (short reads, GC bias): depth at chromosome ends is the first to suffer from these. Kept in the SV search.
 set -euo pipefail
 
 sample="$1"
@@ -33,11 +36,12 @@ min_size="$5"
 out="$6"
 fai="$7"
 near_end="$8"
+qc_warn="${9:-none}"
 
 base=2
 [ "$tool" = "ichorcna" ] && base=0
 
-awk -F'\t' -v OFS='\t' -v sample="$sample" -v tool="$tool" -v minsize="$min_size" -v base="$base" -v near_end="$near_end" '
+awk -F'\t' -v OFS='\t' -v sample="$sample" -v tool="$tool" -v minsize="$min_size" -v base="$base" -v near_end="$near_end" -v qc_warn="$qc_warn" '
     # Chromosome lengths (reference .fai), with and without "chr"
     FILENAME == ARGV[1] { clen[$1] = $2; c = $1; if (c !~ /^chr/) clen["chr" c] = $2; next }
     # Overlaps: masked bp per (call or bin, category). Categories are merged, so sums do not double count.
@@ -81,7 +85,8 @@ awk -F'\t' -v OFS='\t' -v sample="$sample" -v tool="$tool" -v minsize="$min_size
                 dend = cs[i]; if (clen[c] - ce[i] < dend) dend = clen[c] - ce[i]
                 if (dend < 0) dend = 0
                 near_txt = (dend < near_end) ? sprintf("yes (%.1f Mb)", dend / 1e6) : "no"
-            } else near_txt = "NA"
+                is_near = (dend < near_end)
+            } else { near_txt = "NA"; is_near = 0 }
 
             uniq = 1 - ov[cid[i], "any"] / len
             if (uniq < 0) uniq = 0
@@ -90,6 +95,10 @@ awk -F'\t' -v OFS='\t' -v sample="$sample" -v tool="$tool" -v minsize="$min_size
 
             if (nb[c] + 0 == 0) {
                 flag = (uniq >= 0.5) ? "low bias risk" : "bias-prone"
+                if (flag == "low bias risk" && is_near && qc_warn != "" && qc_warn != "none") {
+                    w = qc_warn; gsub(/,/, "; ", w)
+                    flag = "possible bias (near end; " w ")"
+                }
                 bins = "NA"; mall_s = "NA"; muni_s = "NA"
             } else {
                 bins = nuni "/" nall

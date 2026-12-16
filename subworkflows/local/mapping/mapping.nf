@@ -110,14 +110,17 @@ workflow MAPPING {
     QC_GC_BIAS (ch_in_gc_bias, params.qdnaseq_binsize*1000)  // window size in bp (default 1 Mb)
 
     // Warnings per sample: cramino N50 below --qc_min_read_n50, GC-rich or GC-poor depth off by more than --qc_max_gc_bias
-    ch_qc_warnings = ch_cramino_parsed
+    // tuple(sample id, warning texts, short labels) for every sample (empty lists without warning)
+    ch_qc_all = ch_cramino_parsed
         .join(QC_GC_BIAS.out.gc_bias)
         .map { meta, stats, gc_file ->
             def warnings = []
+            def labels   = []
 
             def n50 = stats['N50']?.toString()?.replaceAll(/[^\d.]/, '')
             if (n50 && (n50 as Double) < params.qc_min_read_n50) {
                 warnings << String.format(Locale.ROOT, "short reads: N50 %,d bp (< %,d bp)", (n50 as Double) as Long, params.qc_min_read_n50 as Long)
+                labels   << 'short reads'
             }
 
             def gc = gc_file.readLines()
@@ -130,11 +133,16 @@ workflow MAPPING {
                     warnings << String.format(Locale.ROOT,
                         "GC bias: the 10%% most GC-rich windows are at %.2fx and the 10%% most GC-poor at %.2fx the median depth (limit 1 ± %.2f)",
                         rich, poor, max)
+                    labels << 'GC bias'
                 }
             }
-            tuple(meta.id, warnings)
+            tuple(meta.id, warnings, labels)
         }
-        .filter { id, warnings -> warnings }
+
+    // Samples with a warning only
+    ch_qc_warnings = ch_qc_all
+        .filter { id, warnings, labels -> warnings }
+        .map { id, warnings, labels -> tuple(id, warnings) }
 
     // One callout for the project, samples sorted by ID (nothing when no sample has a warning)
     ch_qc_warning_text = ch_qc_warnings
@@ -144,7 +152,7 @@ workflow MAPPING {
             def text = "::: {.callout-warning title=\"Sample quality warnings\"}\n" +
                 samples.collect { id, warnings -> "- **${id}**: " + warnings.join('; ') }.join('\n') +
                 "\n\nShort or GC-biased libraries give uneven depth: their CNV calls near chromosome ends (see **Near end** in the Bias annotation tab) " +
-                "and on GC-rich chromosomes (16, 17, 19, 20, 22) may be technical.\n:::\n"
+                "and on GC-rich chromosomes (16, 17, 19, 20, 22) may be technical. With --bias_annotation, their QDNAseq calls near a chromosome end are flagged **possible bias** instead of low bias risk.\n:::\n"
             tuple([id: file(params.outdir).name], text, "Mapping_QC", "qc-warnings")
         }
 
@@ -195,6 +203,7 @@ workflow MAPPING {
     bam      = SAMTOOLS_INDEX.out.bamfile_index       // Final sorted BAM with index
     coverage = CRAMINO_STATS.out.stats                // Coverage stats
     mean_cov = ch_mean_coverage                       // Mean coverage for each sample
+    qc_warnings = ch_qc_all.map { id, warnings, labels -> tuple(id, labels) }   // tuple(sample id, ['short reads', 'GC bias'] or []) for every sample
     section  = QUARTO_SECTION.out.quarto_section      // Quarto section for mapping stats
     versions = ch_versions                            // All tool versions
 

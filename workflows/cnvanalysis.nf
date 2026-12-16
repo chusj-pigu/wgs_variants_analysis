@@ -145,7 +145,8 @@ workflow CNVANALYSIS {
             SNP_CHECK.out.sniffles_vcf,
             MAPPING.out.mean_cov,
             ch_sv_min_support,
-            ch_ref.map { meta, refName, ref -> tuple(meta.id, file("${ref}.fai", checkIfExists: true)) }
+            ch_ref.map { meta, refName, ref -> tuple(meta.id, file("${ref}.fai", checkIfExists: true)) },
+            MAPPING.out.qc_warnings
         )
     }
 

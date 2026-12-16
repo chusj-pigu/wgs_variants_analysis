@@ -88,7 +88,8 @@ process BIAS_SCORE {
         val(tool),
         path(tool_bed),         // from BIAS_TOOL_BED
         path(overlaps),         // bedtools intersect -a <mask> -b <tool_bed> -wa -wb
-        path(fai)               // reference .fai: chromosome lengths (distance of each call to the nearest end)
+        path(fai),              // reference .fai: chromosome lengths (distance of each call to the nearest end)
+        val(qc_warnings)        // Mapping_QC warnings of the sample: "short reads,GC bias", or "none"
     val(min_size)               // calls shorter than this (bp) are not reported
     val(near_end)               // calls closer than this (bp) to a chromosome end are marked near end
 
@@ -104,7 +105,7 @@ process BIAS_SCORE {
     script:
     def prefix = task.ext.prefix ?: "${meta.id}"
     """
-    bias_score.sh ${meta.id} ${tool} ${tool_bed} ${overlaps} ${min_size} ${prefix}_${tool}.bias.tsv ${fai} ${near_end}
+    bias_score.sh ${meta.id} ${tool} ${tool_bed} ${overlaps} ${min_size} ${prefix}_${tool}.bias.tsv ${fai} ${near_end} '${qc_warnings}'
     """
 }
 

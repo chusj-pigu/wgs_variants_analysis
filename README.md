@@ -19,7 +19,7 @@ All results are gathered into a single HTML report built with **Quarto**.
 | 1. Read QC | `cat` (merge FastQ files per sample), SeqKit stats | `Reads_QC` |
 | 2. Mapping | minimap2 (`-ax lr:hq`), samtools sort/index, cramino; library GC bias (bedtools) | `Mapping_QC`, with sample-quality warnings |
 | 3. CNV calling | QDNAseq; Delly `cnv`, then bcftools query and figeno pan-genome plot; HMMcopy `readCounter`, then ichorCNA (hg38/hg19 only) | `CNV` (QDNAseq, Delly and ichorCNA tabs) |
-| 4. SV calling | Sniffles | `SV` *(with `--bias_annotation qdnaseq`)*: SVs of the `low bias risk` CNV segments |
+| 4. SV calling | Sniffles | `SV` *(with `--bias_annotation qdnaseq`)*: SVs of the `low bias risk` and `possible bias` CNV segments |
 | 5. chrY validation *(with `--karyotype`)* | samtools split on the MSY locus, mosdepth | `chrY_Validation` |
 | 6. Karyotype *(with `--karyotype`)* | NASVAR coverage and karyotype | `Karyotype`, plus the NASVAR tab in `CNV` |
 | 7. Bias annotation *(with `--bias_annotation <tools>`)* | bedtools intersect of the selected tools' CNV calls with the `karyotype_repeats` BED | `Bias annotation` tab in `CNV` |
@@ -98,7 +98,7 @@ Nextflow ≥ 24.04.2 is required.
 | `--bias_annotation` | not set | Comma-separated CNV tools whose calls are annotated: `qdnaseq`, `delly`, `ichorcna`, `nasvar` (e.g. `--bias_annotation qdnaseq,nasvar`). Only those tools are annotated and shown in the `Bias annotation` tab. Not set: no annotation. See [Bias annotation](#bias-annotation). |
 | `--bias_min_size` | `1000000` | Calls shorter than this, **in bp**, are not annotated. |
 | `--bias_near_end` | `5000000` | Calls starting or ending closer than this, **in bp**, to a chromosome end are marked in the `Near end` column. |
-| `--bias_sv_min_size` | `10000` | `SV` section: smallest Sniffles deletion, duplication, inversion or insertion, **in bp**, listed for the `low bias risk` segments. Breakends (BND) are always listed. |
+| `--bias_sv_min_size` | `10000` | `SV` section: smallest Sniffles deletion, duplication, inversion or insertion, **in bp**, listed for the `low bias risk` and `possible bias` segments. Breakends (BND) are always listed. |
 | `--qc_min_read_n50` | `10000` | `Mapping_QC` warning when the read N50 (cramino) is below this, **in bp**. |
 | `--qc_max_gc_bias` | `0.10` | `Mapping_QC` warning when the 10% most GC-rich or GC-poor 1 Mb autosome windows are off the median depth by more than this fraction. |
 | `--mapping_small` | `true` | Request a shorter time allocation for mapping (small datasets). |
@@ -128,7 +128,7 @@ Examples: `--bias_annotation qdnaseq` annotates QDNAseq calls only; `--bias_anno
 
 Interspersed repeats (Alu, L1…) and short tandem repeats are ignored. They cover about half of every bin, so they cannot tell bins apart. `Unique %` is the share of the call outside all of these regions.
 
-`Near end (< 5 Mb)` is `yes`, with the distance in Mb, when the call starts or ends closer than `--bias_near_end` (default 5 Mb) to a chromosome end (lengths from the reference `.fai`), and `no` otherwise. These regions are mostly unique sequence, so they score as `low bias risk`, but depth there is often uneven (GC-rich, hard-to-map sequence near the ends), especially in short or GC-biased libraries. Check these calls against the sample-quality warnings in `Mapping_QC`. A bin is **unique** when at least 80% of it is unique.
+`Near end (< 5 Mb)` is `yes`, with the distance in Mb, when the call starts or ends closer than `--bias_near_end` (default 5 Mb) to a chromosome end (lengths from the reference `.fai`), and `no` otherwise. These regions are mostly unique sequence, so they would score as `low bias risk`, but depth there is often uneven (GC-rich, hard-to-map sequence near the ends), especially in short or GC-biased libraries. When the sample has a short-reads or GC-bias warning in `Mapping_QC`, such a QDNAseq call is flagged `possible bias` instead (see below). A bin is **unique** when at least 80% of it is unique.
 
 For tools that report a value per bin (Delly copy number, ichorCNA log2 ratio, NASVAR copy number relative to the autosome median), the pipeline compares the mean value of the call's unique bins with the mean of all its bins. The `Flag` column gives the result:
 
@@ -138,18 +138,19 @@ For tools that report a value per bin (Delly copy number, ichorCNA log2 ratio, N
 | `bias-prone` | The deviation comes only from masked bins, or the bins do not show it at all. Check the call with another tool or in the BAM. |
 | `not assessable` | The call has no unique bin. |
 | `low bias risk` | QDNAseq only. At least 50% of the call is unique. QDNAseq exports only segmented values, so its unique bins cannot be checked. |
+| `possible bias (near end; <warnings>)` | QDNAseq only. Would be `low bias risk`, but the call is near a chromosome end (`Near end` = yes) and the sample has a short-reads and/or GC-bias warning in `Mapping_QC` (listed in the flag). Its Sniffles SVs are still listed in the `SV` section, so a real CNV with SV support is not missed. |
 
 NASVAR calls are the arms with a copy number other than 2. Each arm is placed using the centromeres in the NASVAR reference JSON.
 
 #### SV section
 
-For every segment flagged `low bias risk` (QDNAseq), the `SV` section of the report lists the Sniffles SVs found in that segment. Each segment is widened by one QDNAseq bin on each side, so SVs at its breakpoints are included even when the segment edge is off by a bin.
+For every segment flagged `low bias risk` or `possible bias` (QDNAseq), the `SV` section of the report lists the Sniffles SVs found in that segment. Each segment is widened by one QDNAseq bin on each side, so SVs at its breakpoints are included even when the segment edge is off by a bin.
 
 - **Listed:** Sniffles SVs with FILTER `PASS`, on autosomes, with at least the minimum number of supporting reads (`SUPPORT`). That minimum is the samplesheet `sv_min_support`, or by default half the sample's mean coverage (a heterozygous SV is expected on about half of the reads). The value used for each sample is shown under the section description. If neither is available, SVs are not filtered on support, with a warning. Deletions, duplications, inversions and insertions are included if they are at least `--bias_sv_min_size` long; breakends (BND) are always included.
 - **Columns:** the segment (tool, region, call, value) and the SV (ID, type, region, length, mate breakend for BND, supporting reads, VAF).
 - **`Distance to segment edge (kb)`:** the distance from the nearest SV breakpoint to the nearest segment edge. An SV with a breakpoint close to an edge supports the copy-number change.
 - **Rows** are sorted by sample, segment, then SV position. A segment with no Sniffles call passing these filters still gets one row, with `No Sniffles call` in place of the SV columns.
-- **The section is always printed** with `--bias_annotation qdnaseq`. If no segment is flagged `low bias risk`, it shows a note instead of a table, and the published TSV has only its header.
+- **The section is always printed** with `--bias_annotation qdnaseq`. If no segment is flagged `low bias risk` or `possible bias`, it shows a note instead of a table, and the published TSV has only its header.
 
 
 ### Profiles
@@ -173,7 +174,7 @@ For every segment flagged `low bias risk` (QDNAseq), the `SV` section of the rep
     ├── ichorcna/               HMMcopy read counts (.wig), ichorCNA results and plots
     ├── sniffles/               Sniffles SV calls
     ├── bias_annotation/        bias annotation, per sample and selected tool plus one table for all samples (--bias_annotation),
-    │                           and <outdir name>_low_bias_risk_sv.tsv (Sniffles SVs of the low bias risk segments)
+    │                           and <outdir name>_low_bias_risk_sv.tsv (Sniffles SVs of the low bias risk and possible bias segments)
     ├── ychr_validation/        chrY BAM and mosdepth output   (--karyotype)
     └── nasvar/                 NASVAR coverage and karyotype  (--karyotype)
 ```
